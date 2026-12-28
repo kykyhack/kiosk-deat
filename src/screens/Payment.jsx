@@ -1,0 +1,215 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useOrder, SCREENS } from '../state/OrderContext.jsx';
+import { TopBar, Stepper, Keypad } from '../components/Common.jsx';
+import { IconAlert, IconCard, IconClock, IconPhone, IconQr } from '../components/Icons.jsx';
+import { formatHTG } from '../i18n.js';
+import * as connector from '../services/connector.js';
+
+const METHODS = [
+  { id: 'moncash', label: 'MonCash', wallet: true },
+  { id: 'natcash', label: 'NatCash', wallet: true },
+  { id: 'card', label: null, wallet: false },
+];
+
+export default function Payment({ restaurant }) {
+  const { state, t, actions, total } = useOrder();
+  const [method, setMethod] = useState('moncash');
+  const [mode, setMode] = useState('qr');
+  const [phone, setPhone] = useState('');
+  const [phase, setPhase] = useState('idle'); // idle | starting | waiting | failed | submitting
+  const [error, setError] = useState('');
+  const [payment, setPayment] = useState(null);
+  const paymentRef = useRef(null);
+
+  const dineIn = state.orderType === 'sou_plas';
+  const current = METHODS.find((m) => m.id === method);
+  const methodLabel = current.label || t.debitCard;
+  const isWallet = current.wallet;
+
+  const cancelCurrent = useCallback(() => {
+    if (paymentRef.current) connector.cancelPayment(paymentRef.current.paymentId);
+    paymentRef.current = null;
+    setPayment(null);
+  }, []);
+
+  const begin = useCallback(async (req) => {
+    cancelCurrent();
+    setError('');
+    setPhase('starting');
+    try {
+      const p = await connector.startPayment({ amount: total, ...req });
+      paymentRef.current = p;
+      setPayment(p);
+      setPhase('waiting');
+    } catch (e) {
+      setPhase('failed');
+    }
+  }, [cancelCurrent, total]);
+
+  // QR ak kat: kòmanse peman an touswit. Nimewo: tann kliyan an voye demann lan.
+  useEffect(() => {
+    if (method === 'card') begin({ method });
+    else if (mode === 'qr') begin({ method, mode: 'qr' });
+    else { cancelCurrent(); setPhase('idle'); }
+    return () => {};
+  }, [method, mode, begin, cancelCurrent]);
+
+  // Anile peman an si kliyan an kite ekran an.
+  useEffect(() => () => cancelCurrent(), [cancelCurrent]);
+
+  // Swiv estati peman an.
+  useEffect(() => {
+    if (phase !== 'waiting' || !payment) return undefined;
+    let stop = false;
+    const tick = async () => {
+      const status = await connector.getPaymentStatus(payment.paymentId);
+      if (stop || paymentRef.current?.paymentId !== payment.paymentId) return;
+      if (status === 'paid') {
+        setPhase('submitting');
+        const order = {
+          restaurantId: restaurant.id,
+          kioskId: restaurant.kioskId,
+          source: 'kiosk',
+          type: state.orderType,
+          customerName: state.customerName.trim(),
+          table: dineIn ? restaurant.tables.prefix + state.tableDigits.padStart(2, '0') : null,
+          items: state.cart.map((l) => ({ itemId: l.itemId, name: l.name, qty: l.qty, unitPrice: l.unitPrice, selections: l.selections, note: l.note })),
+          subtotal: total,
+          total,
+          payment: { method, mode: method === 'card' ? 'card' : mode },
+        };
+        const res = await connector.submitOrder(order, payment.paymentId);
+        paymentRef.current = null;
+        actions.finish({ ...res, methodLabel, total, table: order.table, name: order.customerName });
+      } else if (status === 'failed' || status === 'cancelled') {
+        setPhase('failed');
+      }
+    };
+    const id = setInterval(tick, 1500);
+    return () => { stop = true; clearInterval(id); };
+  }, [phase, payment, actions, restaurant, state, dineIn, total, method, mode, methodLabel]);
+
+  const sendPhone = () => {
+    if (phone.length !== 8) return setError(t.needPhone);
+    begin({ method, mode: 'phone', phone });
+  };
+
+  const formattedPhone = phone.replace(/(\d{4})(?=\d)/, '$1 ');
+  const labels = dineIn ? [t.stepCart, t.stepNameTable, t.stepPay] : [t.stepCart, t.stepName, t.stepPay];
+
+  return (
+    <main className="screen">
+      <TopBar
+        onBack={() => actions.go(SCREENS.NAME_TABLE)}
+        backLabel={dineIn ? t.stepNameTable : t.stepName}
+        center={<Stepper current={3} labels={labels} />}
+        right={<strong className="topbar-total">{formatHTG(total)}</strong>}
+      />
+      <div className="split-body">
+        <section className="pay-left">
+          <h1>{t.howPay}</h1>
+          <div className="method-list" role="radiogroup" aria-label={t.howPay}>
+            {METHODS.map((m) => (
+              <button
+                type="button"
+                role="radio"
+                aria-checked={m.id === method}
+                key={m.id}
+                className={`method ${m.id === method ? 'method-on' : ''}`}
+                onClick={() => setMethod(m.id)}
+              >
+                <strong>{m.label || t.debitCard}</strong>
+                <span>{m.wallet ? t.qrOrNumber : t.cardReader}</span>
+              </button>
+            ))}
+          </div>
+          <button type="button" className="btn btn-outline pay-cancel" onClick={() => { cancelCurrent(); actions.reset(); }}>{t.cancelOrder}</button>
+        </section>
+
+        <section className="card pay-panel">
+          {isWallet && (
+            <div className="segmented" role="group" aria-label={methodLabel}>
+              <button type="button" className={mode === 'qr' ? 'seg-on' : ''} aria-pressed={mode === 'qr'} onClick={() => setMode('qr')}>
+                <IconQr size={22} />{t.scanQr}
+              </button>
+              <button type="button" className={mode === 'phone' ? 'seg-on' : ''} aria-pressed={mode === 'phone'} onClick={() => setMode('phone')}>
+                <IconPhone size={22} />{t.typeNumber}
+              </button>
+            </div>
+          )}
+
+          {isWallet && mode === 'qr' && (
+            <div className="qr-wrap">
+              <div className="qr-box" role="img" aria-label={`QR ${methodLabel}`}>
+                {/* TODO D-eat: montre vrè kòd QR ki soti nan API MonCash / NatCash (payment.qrData). */}
+                <IconQr size={72} width={1.2} />
+                <span>{payment?.qrData ? `QR ${methodLabel}` : '…'}</span>
+              </div>
+              <div className="qr-text">
+                <h2>{t.scanTitle(methodLabel)}</h2>
+                <p>{t.scanHint(formatHTG(total))}</p>
+              </div>
+            </div>
+          )}
+
+          {isWallet && mode === 'phone' && (
+            <div className="phone-wrap">
+              <div className="phone-form">
+                <label htmlFor="phone">{t.typeYourNumber(methodLabel)}</label>
+                <input
+                  id="phone"
+                  className="phone-input"
+                  inputMode="numeric"
+                  placeholder={t.phoneDigits}
+                  value={formattedPhone}
+                  onChange={(e) => { setError(''); setPhone(e.target.value.replace(/\D/g, '').slice(0, 8)); }}
+                />
+                <button type="button" className="btn btn-dark" onClick={sendPhone} disabled={phase === 'starting' || phase === 'waiting'}>
+                  {t.sendRequest}
+                </button>
+                <p className="hint">{t.phoneHint}</p>
+              </div>
+              <Keypad
+                className="keypad-fill"
+                onDigit={(d) => { setError(''); setPhone((p) => (p.length < 8 ? p + d : p)); }}
+                onBackspace={() => setPhone((p) => p.slice(0, -1))}
+                onClear={() => setPhone('')}
+                clearLabel={t.clear}
+                eraseAria={t.erase}
+                clearAria={t.clearAll}
+              />
+            </div>
+          )}
+
+          {!isWallet && (
+            <div className="card-wrap">
+              <div className="card-icon"><IconCard size={76} width={1.6} /></div>
+              <h2>{t.insertCard}</h2>
+              <p>{t.insertCardHint}</p>
+            </div>
+          )}
+
+          <div className="pay-status" aria-live="polite">
+            {error && <span className="error"><IconAlert size={20} />{error}</span>}
+            {!error && phase === 'starting' && <span><IconClock size={20} />{t.preparing}</span>}
+            {!error && phase === 'waiting' && (
+              <>
+                <span><IconClock size={20} />{t.waiting}</span>
+                {connector.DEMO_MODE && (
+                  <button type="button" className="link-btn" onClick={() => connector.simulatePaid(payment.paymentId)}>{t.demoConfirm}</button>
+                )}
+              </>
+            )}
+            {!error && phase === 'submitting' && <span><IconClock size={20} />{t.sendingOrder}</span>}
+            {phase === 'failed' && (
+              <>
+                <span className="error"><IconAlert size={20} />{t.paymentFailed}</span>
+                <button type="button" className="link-btn" onClick={() => (method === 'card' || mode === 'qr' ? begin({ method, mode: method === 'card' ? undefined : 'qr' }) : setPhase('idle'))}>{t.tryAgain}</button>
+              </>
+            )}
+          </div>
+        </section>
+      </div>
+    </main>
+  );
+}
