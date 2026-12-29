@@ -12,6 +12,7 @@ export default defineConfig({
       input: {
         main: resolve(__dirname, 'index.html'),
         machann: resolve(__dirname, 'machann.html'),
+        v2: resolve(__dirname, 'v2.html'),
       },
     },
   },

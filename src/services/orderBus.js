@@ -87,3 +87,8 @@ export function subscribe(handler) {
     window.removeEventListener('storage', onStorage);
   };
 }
+
+/** Nimewo kòmann ki pral vini an, san l pa konsome l (pou afiche sèlman). */
+export function peekOrderNumber() {
+  return `K-${String(read(COUNTER_KEY, 45) + 1).padStart(3, '0')}`;
+}

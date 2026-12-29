@@ -3,6 +3,7 @@ import { formatHTG } from '../i18n.js';
 import * as connector from '../services/connector.js';
 import * as bus from '../services/orderBus.js';
 import { makeDemoOrders } from './demoOrders.js';
+import logo from '../assets/logo-deat.png';
 import { IconBag, IconUtensils, IconClock, IconCheck, IconPin } from '../components/Icons.jsx';
 
 // ── Ikòn tablo a ───────────────────────────────────────────
@@ -33,7 +34,7 @@ const COLUMNS = [
 ];
 
 const NAV = [
-  { id: 'orders', label: 'Kòmann yo', Icon: IconOrders },
+  { id: 'orders', label: 'Kòmann', Icon: IconOrders },
   { id: 'menu', label: 'Meni', Icon: IconMenuBook },
   { id: 'sales', label: 'Lavant', Icon: IconChart },
   { id: 'kiosk', label: 'Kiosk', Icon: IconTablet },
@@ -150,7 +151,7 @@ export default function MerchantApp() {
     <div className="m-app">
       <aside className="m-side">
         <div className="m-brand">
-          <span className="m-brand-word"><span>D-</span>eat</span>
+          <img className="m-logo" src={logo} alt="D-eat Food and Grocery" />
         </div>
         <nav className="m-nav" aria-label="Meni tablo">
           {NAV.map(({ id, label, Icon }) => (
@@ -170,7 +171,7 @@ export default function MerchantApp() {
       <main className="m-main">
         <header className="m-head">
           <div className="m-head-left">
-            <h1>{page === 'orders' ? 'Kòmann an dirèk' : page === 'menu' ? 'Meni' : page === 'sales' ? 'Lavant jodi a' : 'Kiosk'}{hasDemo && <span className="m-demo">Demo</span>}</h1>
+            <h1>{page === 'orders' ? <>Kòmann <em>an dirèk</em></> : page === 'menu' ? <>Meni <em>restoran</em></> : page === 'sales' ? <>Lavant <em>jodi a</em></> : <>Kiosk <em>D-eat</em></>}{hasDemo && <span className="m-demo">Demo</span>}</h1>
             <p className="m-meta">
               <span>{restaurant?.name || '…'}</span>
               <span>{dateLabel}</span>
