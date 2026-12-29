@@ -726,3 +726,53 @@ button.chip-accent { height: 3rem; font-size: 1rem; padding: 0 1.25rem; }
 .card, .cat-rail, .cart-side, .item-card, .item-panel, .method { background: #FFFFFF; }
 .item-plate { background: #FFFFFF; }
 .method-on { background: #FFF0E6; }
+
+/* ════════════════════════════════════════════════════
+   Pi clean: pa gen lonbraj flou. Kat yo separe ak yon
+   liy fen, bouton yo plat.
+   ════════════════════════════════════════════════════ */
+:root {
+  --hairline: 0 0 0 1px rgba(17, 18, 21, 0.08);
+  --glass-shadow: var(--hairline);
+  --orange-glow: none;
+}
+
+/* Kat ak panèl: yon liy fen sèlman */
+.card, .cat-rail, .cart-side, .item-card, .item-panel, .method, .modal,
+.sms-card, .cart-list {
+  box-shadow: var(--hairline);
+  border-color: transparent;
+}
+.cat-rail { box-shadow: 1px 0 0 rgba(17, 18, 21, 0.08); }
+
+/* Bouton ak eleman oranj: plat */
+.btn, .btn-primary, .btn-glow, .btn-dark, .btn-outline, .lang, .lang-on, .type-pill,
+.cat-on, .add-dot, .avatar, .chip-solid, .chip-dark, .cart-side-icon,
+.step-current .step-dot, .resto-mark-empty, .check-badge, .opt-on, .method-on,
+.qty button, .segmented .seg-on, .round-btn, .round-btn-float, .key, .key-soft {
+  box-shadow: none;
+}
+.lang { box-shadow: var(--hairline); }
+.round-btn, .round-btn-float, .qty button, .key, .segmented .seg-on { box-shadow: var(--hairline); }
+.key { border: 0; }
+
+/* Kat akèy yo */
+.mode-dine { box-shadow: none; }
+.mode-take { box-shadow: 0 0 0 2px var(--orange); }
+.mode-sheen { display: none; }
+
+/* Liy koube ant foto a ak tèks la: san limyè */
+.hero-edge { filter: none; }
+.resto-glass { box-shadow: none; }
+.logo { text-shadow: none; }
+.welcome-copy h1 .accent { text-shadow: none; }
+
+/* Detay plat: pa gen lonbraj anba plat la */
+.item-hero::after { display: none; }
+
+/* Plak tab ak konfimasyon */
+.tent-board { box-shadow: none; }
+.confirm-left { box-shadow: none; }
+.confirm-left::before { display: none; }
+.modal-back { backdrop-filter: none; -webkit-backdrop-filter: none; }
+.method-on { border: 2px solid var(--orange); }
