@@ -10,6 +10,7 @@
 
 import { sampleRestaurant, sampleCategories, sampleItems } from '../data/sampleMenu.js';
 import { nextOrderNumber, publishOrder, getMenuOverrides } from './orderBus.js';
+import { getBinding, creditCustomer } from './platform.js';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -33,7 +34,9 @@ function applyOverrides(items) {
 export async function getRestaurant() {
   // TODO D-eat: li restoran an selon kioskId ki sere sou aparèy la apre koneksyon (pairing).
   await wait(150);
-  return sampleRestaurant;
+  const b = getBinding();
+  if (!b || !b.restaurant) return sampleRestaurant;
+  return { ...sampleRestaurant, id: b.restaurant.id, name: b.restaurant.name, area: b.restaurant.zone, kioskId: b.kiosk.id, kioskLabel: b.kiosk.label };
 }
 
 /** Meni an: kategori + plat ki vizib sou kiosk la. */
@@ -93,7 +96,9 @@ export async function submitOrder(order, paymentId, opts = {}) {
   const orderNumber = nextOrderNumber();
   // Demo: kòmand lan parèt sou tablo machann nan (machann.html) nan menm navigatè a.
   publishOrder({ ...order, id: orderId, number: orderNumber, paymentId, status: opts.unpaid ? 'unpaid' : 'new', createdAt: Date.now() });
-  return { orderId, orderNumber, order, paymentId };
+  // Pwen bonis: kont kliyan an jwenn pwen yo lè peman an konfime (kach: lè kesye a konfime).
+  const points = opts.unpaid ? Math.floor(order.total / 50) : creditCustomer(order.customerId, order.total);
+  return { orderId, orderNumber, order, paymentId, points: order.customerId ? points : 0 };
 }
 
 /** Voye yon SMS bay kliyan an lè manje a pare (opsyonèl). */

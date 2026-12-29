@@ -9,6 +9,8 @@ import Cart from './screens/Cart.jsx';
 import NameTable from './screens/NameTable.jsx';
 import Payment from './screens/Payment.jsx';
 import Confirmation from './screens/Confirmation.jsx';
+import * as platform from './services/platform.js';
+import { Keypad } from './components/Common.jsx';
 
 const IDLE_MS = 90_000; // apre 90 segonn san moun manyen ekran an, nou mande si moun nan la toujou
 const WARN_SECONDS = 15;
@@ -20,6 +22,15 @@ export default function App() {
   const [warn, setWarn] = useState(0);
   const lastTouch = useRef(Date.now());
   const [paused, setPausedState] = useState(isPaused());
+  const [binding, setBinding] = useState(() => platform.getBinding());
+
+  // Kiosk la bay siy lavi chak minit; Super Admin wè l Online.
+  useEffect(() => {
+    platform.heartbeat();
+    const id = setInterval(() => platform.heartbeat(), 60000);
+    const off = platform.subscribe(() => setBinding(platform.getBinding()));
+    return () => { clearInterval(id); off(); };
+  }, []);
 
   // Machann nan ka mete kiosk la an poz depi tablo li (demo: menm navigatè).
   useEffect(() => subscribe((type) => {
@@ -29,11 +40,12 @@ export default function App() {
   useEffect(() => { if (paused && state.screen !== SCREENS.CONFIRMATION) actions.reset(); }, [paused]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
+    if (!binding) return;
     Promise.all([connector.getRestaurant(), connector.getMenu()]).then(([r, m]) => {
       setRestaurant(r);
       setMenu(m);
     });
-  }, []);
+  }, [binding?.kiosk.id, binding?.restaurant?.name]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Detektè inaktivite: pa aplike sou akèy la ak konfimasyon an (li gen pwòp revèy li).
   const idleWatched = state.screen !== SCREENS.WELCOME && state.screen !== SCREENS.CONFIRMATION;
@@ -59,6 +71,14 @@ export default function App() {
     return () => clearInterval(id);
   }, [idleWatched, state.screen]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  if (!binding) return <div className="kiosk" lang={state.lang}><Pairing t={t} onDone={() => setBinding(platform.getBinding())} /></div>;
+  if (binding.kiosk.status === 'disabled') {
+    return (
+      <div className="kiosk" lang={state.lang}>
+        <div className="paused-screen" role="status"><div className="paused-card"><span className="paused-dot" aria-hidden="true" /><h2>{t.disabledTitle}</h2><p>{t.disabledText}</p></div></div>
+      </div>
+    );
+  }
   if (!restaurant || !menu) {
     return <div className="loading"><span className="spinner" aria-label="…" /></div>;
   }
@@ -100,5 +120,37 @@ export default function App() {
         </div>
       )}
     </div>
+  );
+}
+
+// Premye fwa yon tablèt louvri kiosk la: li antre kòd Super Admin nan te kreye a.
+function Pairing({ t, onDone }) {
+  const [code, setCode] = useState('');
+  const [error, setError] = useState('');
+  const submit = (c) => {
+    const r = platform.pairKiosk(c);
+    if (!r.ok) { setError(r.error); setCode(''); return; }
+    onDone();
+  };
+  const digit = (d) => {
+    setError('');
+    const next = (code + d).slice(0, 6);
+    setCode(next);
+    if (next.length === 6) submit(next);
+  };
+  return (
+    <main className="screen pairing">
+      <div className="pair-card">
+        <div className="pair-mark"><span>D-</span>eat</div>
+        <h1>{t.pairTitle}</h1>
+        <p>{t.pairSub}</p>
+        <div className={`pair-code ${error ? 'err' : ''}`}>
+          {[0, 1, 2, 3, 4, 5].map((i) => <span key={i}>{code[i] || ''}</span>)}
+        </div>
+        {error && <p className="pair-error" role="alert">{error}</p>}
+        <Keypad className="pair-keypad" onDigit={digit} onBackspace={() => setCode((c) => c.slice(0, -1))} onClear={() => setCode('')} clearLabel="C" />
+        <small>Demo: 482 913</small>
+      </div>
+    </main>
   );
 }

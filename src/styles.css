@@ -828,3 +828,38 @@ button.chip-accent { height: 3rem; font-size: 1rem; padding: 0 1.25rem; }
 /* Kach */
 .cash-btn { margin-top: 0.5rem; padding: 0 2.25rem; }
 .check-badge.cash { background: var(--orange); }
+
+/* ── Kont kliyan ak koneksyon kiosk ─────────────────────── */
+.welcome-top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.acc-btn { height: 3.25rem; padding: 0 1.25rem; border-radius: 1.625rem; border: 2px solid var(--ink, #111215); background: #fff; display: inline-flex; align-items: center; gap: 0.6rem; font-size: 1.05rem; font-weight: 700; color: var(--ink, #111215); }
+.acc-chip { display: flex; align-items: center; gap: 0.75rem; height: 3.5rem; padding: 0 0.4rem 0 0.4rem; border-radius: 1.75rem; background: #fff; box-shadow: 0 0 0 1px rgba(17, 18, 21, 0.08); }
+.acc-avatar { width: 2.7rem; height: 2.7rem; border-radius: 50%; background: var(--orange, #FF5500); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 1.1rem; }
+.acc-text { display: flex; flex-direction: column; line-height: 1.15; }
+.acc-text strong { font-size: 1rem; }
+.acc-text span { font-size: 0.85rem; color: var(--orange-ink, #C24100); font-weight: 700; }
+.acc-chip button { height: 2.7rem; padding: 0 1rem; border-radius: 1.35rem; border: 0; background: #F2F0ED; font-size: 0.85rem; font-weight: 700; color: var(--ink, #111215); }
+.acc-modal { width: 34rem; }
+.acc-display { display: flex; align-items: baseline; justify-content: center; gap: 0.6rem; height: 4rem; border-radius: 1.2rem; background: #F5F3F0; }
+.acc-display strong { font-size: 2rem; font-weight: 800; letter-spacing: 0.04em; font-variant-numeric: tabular-nums; line-height: 4rem; }
+.acc-display i { font-style: normal; color: #C7C2BC; }
+.acc-prefix { font-size: 1.1rem; font-weight: 700; color: var(--muted, #464950); }
+.acc-demo { font-size: 0.9rem; font-weight: 700; color: var(--orange-ink, #C24100); }
+.acc-error { font-size: 0.95rem; font-weight: 700; color: #C0281C; }
+.acc-keypad .key { height: 3.6rem; font-size: 1.6rem; }
+.acc-name { height: 4.25rem; border-radius: 1.2rem; border: 2px solid #E6E3DE; padding: 0 1.25rem; font-size: 1.8rem; font-weight: 800; text-align: center; letter-spacing: 0.04em; outline: none; font-family: inherit; }
+.acc-name:focus { border-color: var(--ink, #111215); }
+.points-earned { margin: 0.9rem 0 0; font-size: 1.05rem; font-weight: 700; color: var(--orange-ink, #C24100); }
+
+.pairing { display: flex; align-items: center; justify-content: center; }
+.pair-card { width: 34rem; background: #fff; border-radius: 2rem; padding: 2.5rem; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 0.9rem; box-shadow: 0 0 0 1px rgba(17, 18, 21, 0.06); }
+.pair-mark { font-size: 2.4rem; font-weight: 800; letter-spacing: -0.04em; }
+.pair-mark span { color: var(--orange, #FF5500); }
+.pair-card h1 { margin: 0.25rem 0 0; font-size: 2rem; font-weight: 800; letter-spacing: -0.03em; }
+.pair-card p { margin: 0; font-size: 1.05rem; color: var(--muted, #464950); }
+.pair-code { display: flex; gap: 0.6rem; margin: 0.5rem 0; }
+.pair-code span { width: 3.5rem; height: 4.2rem; border-radius: 1rem; background: #F5F3F0; display: flex; align-items: center; justify-content: center; font-size: 2rem; font-weight: 800; }
+.pair-code.err span { background: #FDECEA; }
+.pair-error { color: #C0281C !important; font-weight: 700; }
+.pair-keypad { width: 100%; }
+.pair-keypad .key { height: 3.6rem; font-size: 1.6rem; }
+.pair-card small { color: var(--muted, #464950); font-size: 0.85rem; }

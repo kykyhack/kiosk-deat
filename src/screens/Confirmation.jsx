@@ -60,6 +60,7 @@ export default function Confirmation() {
               <p className="muted">{t.paidWith(r.methodLabel, formatHTG(r.total))}</p>
             </>
           )}
+          {r.points > 0 && <p className="points-earned">★ {r.cash ? t.accEarnedCash(r.points) : t.accEarned(r.points)}</p>}
         </div>
 
         <div className="card sms-card">

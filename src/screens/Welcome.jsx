@@ -2,12 +2,15 @@ import { useOrder } from '../state/OrderContext.jsx';
 import { LANGS } from '../i18n.js';
 import { IconBag, IconTable, IconArrow, IconPin, IconWallet } from '../components/Icons.jsx';
 import heroDefault from '../assets/hero.jpg';
+import { useState } from 'react';
+import CustomerLogin from './CustomerLogin.jsx';
 
 // Kwen koube ant foto a ak rès ekran an (kowòdone 0..1 nan kad la).
 const EDGE = 'M0.95,0 C1.03,0.32 0.93,0.68 0.77,1';
 
 export default function Welcome({ restaurant }) {
   const { state, t, actions } = useOrder();
+  const [login, setLogin] = useState(false);
 
   return (
     <main className="screen welcome">
@@ -51,6 +54,19 @@ export default function Welcome({ restaurant }) {
       </section>
 
       <section className="welcome-main">
+        <div className="welcome-top">
+        {state.customer ? (
+          <div className="acc-chip">
+            <span className="acc-avatar">{state.customer.name[0]}</span>
+            <span className="acc-text"><strong>{t.accHello(state.customer.name)}</strong><span>★ {t.accPoints(state.customer.points)}</span></span>
+            <button type="button" onClick={() => actions.setCustomer(null)}>{t.accLogout}</button>
+          </div>
+        ) : (
+          <button type="button" className="acc-btn" onClick={() => setLogin(true)}>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>
+            {t.account}
+          </button>
+        )}
         <div className="lang-switch" role="group" aria-label="Lang">
           {LANGS.map((l) => (
             <button
@@ -63,6 +79,7 @@ export default function Welcome({ restaurant }) {
               {l.label}
             </button>
           ))}
+        </div>
         </div>
 
         <div className="welcome-copy">
@@ -97,6 +114,7 @@ export default function Welcome({ restaurant }) {
           <span className="powered">Powered by <span className="mini-logo-word"><span>D-</span>eat</span></span>
         </footer>
       </section>
+      {login && <CustomerLogin onClose={() => setLogin(false)} />}
     </main>
   );
 }

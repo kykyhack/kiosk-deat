@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatHTG } from '../i18n.js';
 import * as connector from '../services/connector.js';
 import * as bus from '../services/orderBus.js';
+import * as platform from '../services/platform.js';
 import { makeDemoOrders } from './demoOrders.js';
 import logo from '../assets/logo-deat.png';
 import { IconBag, IconUtensils, IconClock, IconCheck, IconPin } from '../components/Icons.jsx';
@@ -70,17 +71,16 @@ function beep() {
   } catch { /* son pa disponib */ }
 }
 
-export default function MerchantApp() {
+function MerchantBoard({ session, onLogout }) {
   const [page, setPage] = useState('orders');
   const [orders, setOrders] = useState(loadOrders);
   const [paused, setPaused] = useState(bus.isPaused());
   const [now, setNow] = useState(Date.now());
-  const [restaurant, setRestaurant] = useState(null);
+  const restaurant = { name: session.restaurant.name, kioskLabel: session.restaurant.zone, id: session.restaurant.id };
   const [fresh, setFresh] = useState(() => new Set());
   const [printing, setPrinting] = useState(null);
   const known = useRef(new Set(orders.map((o) => o.id)));
 
-  useEffect(() => { connector.getRestaurant().then(setRestaurant); }, []);
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(id); }, []);
 
   // Nouvo kòmand ki soti nan kiosk kliyan an.
@@ -105,7 +105,7 @@ export default function MerchantApp() {
   }, []);
 
   const advance = (o) => {
-    if (o.status === 'unpaid') update(o.id, { status: 'new', paidAt: Date.now() });
+    if (o.status === 'unpaid') { update(o.id, { status: 'new', paidAt: Date.now() }); platform.creditCustomer(o.customerId, o.total); }
     else if (o.status === 'new') update(o.id, { status: 'preparing', acceptedAt: Date.now() });
     else if (o.status === 'preparing') update(o.id, { status: 'ready', readyAt: Date.now() });
     else if (o.status === 'ready') update(o.id, { status: 'done', doneAt: Date.now() });
@@ -130,21 +130,22 @@ export default function MerchantApp() {
     return () => window.removeEventListener('afterprint', done);
   }, []);
 
+  const mine = useMemo(() => orders.filter((o) => (o.restaurantId || 'resto-demo') === restaurant.id), [orders, restaurant.id]);
   const counts = useMemo(() => ({
-    new: orders.filter((o) => o.status === 'new' || o.status === 'unpaid').length,
-    unpaid: orders.filter((o) => o.status === 'unpaid').length,
-    preparing: orders.filter((o) => o.status === 'preparing').length,
-    ready: orders.filter((o) => o.status === 'ready').length,
-  }), [orders]);
+    new: mine.filter((o) => o.status === 'new' || o.status === 'unpaid').length,
+    unpaid: mine.filter((o) => o.status === 'unpaid').length,
+    preparing: mine.filter((o) => o.status === 'preparing').length,
+    ready: mine.filter((o) => o.status === 'ready').length,
+  }), [mine]);
 
   const today = new Date(now);
   const startOfDay = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
-  const todays = orders.filter((o) => o.createdAt >= startOfDay);
+  const todays = mine.filter((o) => o.createdAt >= startOfDay);
   const paidToday = todays.filter((o) => o.status !== 'unpaid');
   const salesToday = paidToday.reduce((s, o) => s + o.total, 0);
   const clock = `${String(today.getHours()).padStart(2, '0')}:${String(today.getMinutes()).padStart(2, '0')}`;
   const dateLabel = `${DAYS[today.getDay()]} ${today.getDate()} ${MONTHS[today.getMonth()]} ${today.getFullYear()}`;
-  const hasDemo = orders.some((o) => o.demo);
+  const hasDemo = mine.some((o) => o.demo);
   const initials = (restaurant?.name || 'RL').replace(/[^A-Za-zÀ-ÿ ]/g, '').split(' ').filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || 'RL';
 
   return (
@@ -166,6 +167,10 @@ export default function MerchantApp() {
           <i aria-hidden="true" />
           <span>{paused ? 'Poz' : 'An liy'}</span>
         </button>
+        <button type="button" className="m-side-out" onClick={onLogout} aria-label="Dekonekte">
+          <span className="m-side-avatar">{session.merchant.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}</span>
+          <span>Soti</span>
+        </button>
       </aside>
 
       <main className="m-main">
@@ -173,7 +178,8 @@ export default function MerchantApp() {
           <div className="m-head-left">
             <h1>{page === 'orders' ? <>Kòmann <em>an dirèk</em></> : page === 'menu' ? <>Meni <em>restoran</em></> : page === 'sales' ? <>Lavant <em>jodi a</em></> : <>Kiosk <em>D-eat</em></>}{hasDemo && <span className="m-demo">Demo</span>}</h1>
             <p className="m-meta">
-              <span>{restaurant?.name || '…'}</span>
+              <span>{restaurant.name}</span>
+              <span>{session.merchant.name} · {session.merchant.role === 'owner' ? 'Pwopriyetè' : 'Kesye'}</span>
               <span>{dateLabel}</span>
               <span>{clock}</span>
             </p>
@@ -196,7 +202,7 @@ export default function MerchantApp() {
           <>
             <section className="m-board">
               {COLUMNS.map((col) => {
-                const list = orders.filter((o) => o.status === col.status || (col.status === 'new' && o.status === 'unpaid')).sort((a, b) => (a.status === 'unpaid' ? 0 : 1) - (b.status === 'unpaid' ? 0 : 1) || a.createdAt - b.createdAt);
+                const list = mine.filter((o) => o.status === col.status || (col.status === 'new' && o.status === 'unpaid')).sort((a, b) => (a.status === 'unpaid' ? 0 : 1) - (b.status === 'unpaid' ? 0 : 1) || a.createdAt - b.createdAt);
                 return (
                   <div key={col.status} className={`m-col tone-${col.tone}`}>
                     <div className="m-col-head">
@@ -381,12 +387,13 @@ function KioskPage({ paused, onToggle, onReset, restaurant }) {
           </button>
         </div>
         <div className="m-box">
-          <span className="m-box-label">Aparèy</span>
+          <span className="m-box-label">Kiosk restoran an</span>
           <dl className="m-dl">
-            <div><dt>Non</dt><dd>{restaurant?.kioskLabel}</dd></div>
-            <div><dt>Restoran</dt><dd>{restaurant?.name}</dd></div>
-            <div><dt>Kòd koneksyon</dt><dd className="code">482 913</dd></div>
+            {platform.getState().kiosks.filter((k) => k.restaurantId === restaurant.id).map((k) => (
+              <div key={k.id}><dt>{k.label} · {k.place}</dt><dd className={platform.kioskOnline(k) ? 'ok' : 'off'}>{k.status === 'disabled' ? 'Dezaktive' : platform.kioskOnline(k) ? 'Online' : 'Offline'}</dd></div>
+            ))}
           </dl>
+          <p>Se D-eat ki kreye ak konekte kiosk yo. Kontakte D-eat pou ajoute yon lòt.</p>
           <a className="m-link" href="./" target="_blank" rel="noopener"><IconExternal size={18} />Louvri ekran kliyan an</a>
         </div>
         <div className="m-box">
@@ -413,6 +420,67 @@ function Ticket({ o, restaurant }) {
       <div className="t-line" />
       <div className="t-item t-total"><span>TOTAL</span><span>{formatHTG(o.total)}</span></div>
       <div className="t-center">Peye ak {METHOD[o.payment?.method]}<br />{d.toLocaleDateString('fr-FR')} {d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</div>
+    </div>
+  );
+}
+
+// ── Login machann ─────────────────────────
+export default function MerchantApp() {
+  const [session, setSession] = useState(() => platform.merchantSession());
+  useEffect(() => platform.subscribe(() => setSession(platform.merchantSession())), []);
+  if (!session) return <MerchantLogin onDone={() => setSession(platform.merchantSession())} />;
+  return <MerchantBoard key={session.merchant.id} session={session} onLogout={() => { platform.logoutMerchant(); setSession(null); }} />;
+}
+
+function MerchantLogin({ onDone }) {
+  const [phone, setPhone] = useState('');
+  const [pin, setPin] = useState('');
+  const [field, setField] = useState('phone');
+  const [error, setError] = useState('');
+  const fmtPhone = phone.replace(/(\d{4})(?=\d)/, '$1 ');
+  const key = (k) => {
+    setError('');
+    const set = field === 'phone' ? setPhone : setPin;
+    const max = field === 'phone' ? 8 : 4;
+    if (k === 'C') return set('');
+    if (k === '⌫') return set((v) => v.slice(0, -1));
+    return set((v) => (v.length >= max ? v : v + k));
+  };
+  useEffect(() => { if (field === 'phone' && phone.length === 8) setField('pin'); }, [phone, field]);
+  const submit = () => {
+    const r = platform.loginMerchant(phone, pin);
+    if (!r.ok) { setError(r.error); setPin(''); return; }
+    onDone();
+  };
+  useEffect(() => { if (pin.length === 4 && phone.length === 8) submit(); }, [pin]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="auth">
+      <section className="auth-side">
+        <img className="auth-logo" src={logo} alt="D-eat Food and Grocery" />
+        <div>
+          <h1>Espas <em>machann</em></h1>
+          <p>Swiv kòmann kiosk yo an dirèk, konfime peman kach yo, epi jere meni restoran ou.</p>
+        </div>
+        <small>Pa gen kont? Se D-eat ki kreye kont machann yo. Rele sèvis kliyan D-eat.</small>
+      </section>
+      <section className="auth-main">
+        <h2>Konekte</h2>
+        <button type="button" className={`auth-field ${field === 'phone' ? 'on' : ''}`} onClick={() => setField('phone')}>
+          <span>Telefòn</span><strong>{phone ? `+509 ${fmtPhone}` : <i>+509 ____ ____</i>}</strong>
+        </button>
+        <button type="button" className={`auth-field ${field === 'pin' ? 'on' : ''}`} onClick={() => setField('pin')}>
+          <span>PIN</span>
+          <strong className="auth-pin">{[0, 1, 2, 3].map((i) => <b key={i} className={i < pin.length ? 'on' : ''} />)}</strong>
+        </button>
+        {error && <p className="auth-error" role="alert">{error}</p>}
+        <div className="auth-keypad">
+          {['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '⌫'].map((k) => (
+            <button type="button" key={k} onClick={() => key(k)} className={k === 'C' || k === '⌫' ? 'soft' : ''} aria-label={k === '⌫' ? 'Efase' : k}>{k}</button>
+          ))}
+        </div>
+        <button type="button" className="auth-submit" disabled={phone.length !== 8 || pin.length !== 4} onClick={submit}>Antre</button>
+        <small className="auth-demo">Demo: telefòn 3700 0000 · PIN 1234</small>
+      </section>
     </div>
   );
 }

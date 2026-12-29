@@ -23,6 +23,7 @@ const initialState = {
   customerName: '',
   tableDigits: '',
   result: null,
+  customer: null,
 };
 
 function lineKey(itemId, selections, note) {
@@ -36,7 +37,7 @@ function reducer(state, action) {
     case 'go':
       return { ...state, screen: action.screen };
     case 'start':
-      return { ...initialState, lang: state.lang, orderType: action.orderType, screen: SCREENS.MENU };
+      return { ...initialState, lang: state.lang, customer: state.customer, customerName: state.customer?.name?.slice(0, 20) || '', orderType: action.orderType, screen: SCREENS.MENU };
     case 'setOrderType':
       return { ...state, orderType: action.orderType };
     case 'setCat':
@@ -63,6 +64,8 @@ function reducer(state, action) {
       return { ...state, tableDigits: action.value.replace(/\D/g, '').slice(0, 2) };
     case 'finish':
       return { ...state, result: action.result, screen: SCREENS.CONFIRMATION };
+    case 'setCustomer':
+      return { ...state, customer: action.customer };
     case 'reset':
       return { ...initialState, lang: 'ht' };
     default:
@@ -96,6 +99,7 @@ export function OrderProvider({ children }) {
         setTableDigits: (value) => dispatch({ type: 'setTableDigits', value }),
         finish: (result) => dispatch({ type: 'finish', result }),
         reset: () => dispatch({ type: 'reset' }),
+        setCustomer: (customer) => dispatch({ type: 'setCustomer', customer }),
       },
     };
   }, [state]);

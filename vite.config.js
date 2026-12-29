@@ -13,6 +13,7 @@ export default defineConfig({
         main: resolve(__dirname, 'index.html'),
         machann: resolve(__dirname, 'machann.html'),
         v2: resolve(__dirname, 'v2.html'),
+        superadmin: resolve(__dirname, 'superadmin.html'),
       },
     },
   },

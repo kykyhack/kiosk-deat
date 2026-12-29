@@ -269,3 +269,41 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .m-table-wrap, .m-sales-row, .m-box { border-radius: 1.75rem; }
 .m-table th { padding-top: 1.2rem; }
 .m-pill { padding: 0.25rem 0.6rem; border-radius: 1rem; background: var(--paper); }
+
+/* ── Sòti ak login ─────────────────────────────── */
+.m-side-out { width: 4.4rem; display: flex; flex-direction: column; align-items: center; gap: 0.3rem; font-size: 0.68rem; font-weight: 700; color: var(--muted); }
+.m-side-avatar { width: 3rem; height: 3rem; border-radius: 50%; background: var(--ink); color: #fff; display: flex; align-items: center; justify-content: center; font-family: var(--display); font-size: 0.9rem; font-weight: 800; }
+.m-side-live { margin-bottom: 0.25rem; }
+.m-dl dd.ok { color: var(--green); }
+.m-dl dd.off { color: var(--muted); }
+
+.auth { position: fixed; inset: 0; display: grid; grid-template-columns: 1fr 1fr; background: var(--paper); padding: 1.25rem; gap: 1.25rem; }
+.auth-side { background: var(--ink); color: #fff; border-radius: 2rem; padding: 2.5rem; display: flex; flex-direction: column; justify-content: space-between; position: relative; overflow: hidden; }
+.auth-side::after { content: ''; position: absolute; right: -8rem; bottom: -8rem; width: 22rem; height: 22rem; border-radius: 50%; border: 3.5rem solid var(--orange); opacity: 0.9; }
+.auth-logo { height: 3.2rem; width: auto; align-self: flex-start; }
+.auth-side h1 { margin: 0; font-family: var(--display); font-size: 3.4rem; font-weight: 800; letter-spacing: -0.045em; line-height: 1; }
+.auth-side h1 em { font-family: var(--serif); font-style: italic; font-weight: 400; color: var(--orange); }
+.auth-side p { margin: 1rem 0 0; max-width: 24rem; font-size: 1.05rem; line-height: 1.55; color: rgba(255, 255, 255, 0.7); }
+.auth-side small { position: relative; z-index: 1; max-width: 20rem; font-size: 0.85rem; color: rgba(255, 255, 255, 0.55); line-height: 1.5; }
+.auth-main { background: var(--card); border-radius: 2rem; padding: 2.25rem 4.5rem; display: flex; flex-direction: column; justify-content: center; gap: 0.75rem; }
+.auth-main h2 { margin: 0 0 0.5rem; font-family: var(--display); font-size: 2.2rem; font-weight: 800; letter-spacing: -0.04em; }
+.auth-field { height: 4rem; border: 1.5px solid var(--rule) !important; padding: 0 1.25rem !important; border-radius: 1.2rem; background: var(--card); display: flex; align-items: center; justify-content: space-between; padding: 0 1.25rem; text-align: left; }
+.auth-field span { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+.auth-field strong { font-family: var(--display); font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.auth-field strong i { font-style: normal; color: #CBC6C0; }
+.auth-field.on { border-color: var(--ink); }
+.auth-pin { display: flex; gap: 0.6rem; }
+.auth-pin b { width: 0.85rem; height: 0.85rem; border-radius: 50%; border: 2px solid #D0CBC5; }
+.auth-pin b.on { background: var(--ink); border-color: var(--ink); }
+.auth-error { margin: 0; color: #C0281C; font-size: 0.9rem; font-weight: 600; }
+.auth-keypad { margin-top: 0.4rem; display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; }
+.auth-keypad button { height: 3.2rem; border-radius: 1rem; background: var(--paper); font-family: var(--display); font-size: 1.3rem; font-weight: 700; }
+.auth-keypad button.soft { background: transparent; color: var(--muted); font-size: 1.05rem; }
+.auth-keypad button:active { background: var(--ink); color: #fff; }
+.auth-submit { margin-top: 0.4rem; height: 3.5rem; border-radius: 1.75rem; background: var(--ink); color: #fff; font-family: var(--display); font-size: 1.1rem; font-weight: 700; }
+.auth-submit:disabled { background: #D8D5D0; }
+.auth-demo { text-align: center; font-size: 0.8rem; color: var(--muted); }
+.auth-input { height: 3.8rem; border: 1.5px solid var(--rule); border-radius: 1.2rem; padding: 0 1.25rem; font-size: 1.1rem; font-weight: 600; outline: none; user-select: text; -webkit-user-select: text; }
+.auth-input:focus { border-color: var(--ink); }
+.auth-label { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin-top: 0.25rem; }
+:where(.auth) button { border: 0; background: none; padding: 0; }
