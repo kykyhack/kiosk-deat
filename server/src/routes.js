@@ -3,7 +3,7 @@ import express from 'express';
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
 import { rateLimit } from 'express-rate-limit';
-import { q, one, id, pool } from './db.js';
+import { q, one, id, pool, setup } from './db.js';
 import { sign, need, readCustomer } from './auth.js';
 import { sendSms } from './sms.js';
 
@@ -49,6 +49,25 @@ export default function routes(cfg) {
   const demoPayments = cfg.DEMO_PAYMENTS === '1';
 
   r.get('/health', (req, res) => res.json({ ok: true, time: now() }));
+
+  // ══ PREMYE KONFIGIRASYON ═══════════════════════════════
+  // Lè pa gen okenn super admin, sèvè a ekri yon kòd konfigirasyon nan log li yo.
+  // Moun ki gen aksè nan sèvè a itilize kòd sa a pou kreye premye kont super admin nan.
+  r.get('/setup/status', wrap(async (req, res) => {
+    res.json({ needsSetup: (await one('SELECT COUNT(*) AS n FROM admins')).n === 0 });
+  }));
+  r.post('/setup', limiter(5), wrap(async (req, res) => {
+    if ((await one('SELECT COUNT(*) AS n FROM admins')).n > 0) return bad(res, 409, 'Super admin nan egziste deja.');
+    if (!setup.code || String(req.body.code || '').trim().toUpperCase() !== setup.code) return bad(res, 403, 'Kòd konfigirasyon an pa bon.');
+    const email = String(req.body.email || '').toLowerCase().trim();
+    const password = String(req.body.password || '');
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return bad(res, 400, 'Imèl la pa valid.');
+    if (password.length < 10) return bad(res, 400, 'Modpas la dwe gen omwen 10 karaktè.');
+    const a = { id: id('adm'), email, name: String(req.body.name || 'Super Admin').trim().slice(0, 120), password_hash: await bcrypt.hash(password, 12), created_at: now() };
+    await q('INSERT INTO admins SET ?', [a]);
+    setup.code = null;
+    res.json({ token: sign('super', { sub: a.id }), admin: { id: a.id, email: a.email, name: a.name } });
+  }));
 
   // ══ AUTH ═══════════════════════════════════════════════
   r.post('/auth/super/login', limiter(10), wrap(async (req, res) => {

@@ -21,12 +21,21 @@ app.use(express.json({ limit: '200kb' }));
 app.use('/api', routes(cfg));
 app.use('/api', (req, res) => res.status(404).json({ error: 'Pa jwenn.' }));
 
-// Opsyonèl: sèvè a ka sèvi yon sit tou (egz. Super Admin sou admkiosk.deatsfood.com).
-if (cfg.STATIC_DIR) {
-  const dir = path.resolve(cfg.STATIC_DIR);
-  app.use(helmet.contentSecurityPolicy({ useDefaults: true, directives: { 'img-src': ["'self'", 'data:', 'blob:'], 'connect-src': ["'self'"], 'style-src': ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'], 'font-src': ["'self'", 'data:', 'https://fonts.gstatic.com'] } }));
-  app.use(express.static(dir, { maxAge: '1h', index: 'index.html' }));
-  app.get('*', (req, res) => res.sendFile(path.join(dir, 'index.html')));
+// Sit yo: chak sou-domèn resevwa pwòp sit pa l (STATIC_ROOT/<sit>), API a sou /api pou tout.
+// SITE_HOSTS=kiosk.deatsfood.com=kiosk,admkiosk.deatsfood.com=admkiosk,kiosmerchant.deatsfood.com=kiosmerchant
+if (cfg.STATIC_ROOT) {
+  const root = path.resolve(cfg.STATIC_ROOT);
+  const hosts = Object.fromEntries((cfg.SITE_HOSTS || '').split(',').map((p) => p.trim().split('=')).filter((p) => p.length === 2));
+  const fallback = cfg.DEFAULT_SITE || 'admkiosk';
+  const statics = {};
+  const siteFor = (req) => hosts[(req.hostname || '').toLowerCase()] || fallback;
+  app.use(helmet.contentSecurityPolicy({ useDefaults: true, directives: { 'img-src': ["'self'", 'data:', 'blob:'], 'connect-src': ["'self'"], 'style-src': ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'], 'font-src': ["'self'", 'data:', 'https://fonts.gstatic.com'], 'upgrade-insecure-requests': [] } }));
+  app.use((req, res, next) => {
+    const site = siteFor(req);
+    statics[site] = statics[site] || express.static(path.join(root, site), { maxAge: '1h', index: 'index.html' });
+    statics[site](req, res, next);
+  });
+  app.get(/.*/, (req, res) => res.sendFile(path.join(root, siteFor(req), 'index.html')));
 }
 app.use((req, res) => res.status(404).json({ error: 'Pa jwenn.' }));
 // eslint-disable-next-line no-unused-vars

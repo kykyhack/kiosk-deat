@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
 
 export let pool;
+export const setup = { code: null }; // kòd premye konfigirasyon (nan memwa sèlman)
 
 export function id(prefix) {
   return `${prefix}_${Date.now().toString(36)}${crypto.randomBytes(4).toString('hex')}`;
@@ -139,7 +140,8 @@ async function seedAdmin(cfg) {
   const row = await one('SELECT COUNT(*) AS n FROM admins');
   if (row.n > 0) return;
   if (!cfg.ADMIN_EMAIL || !cfg.ADMIN_PASSWORD) {
-    console.warn('[setup] Pa gen super admin. Mete ADMIN_EMAIL ak ADMIN_PASSWORD nan .env epi relanse sèvè a.');
+    setup.code = crypto.randomBytes(4).toString('hex').toUpperCase();
+    console.log(`[setup] Pa gen super admin ankò. Kòd konfigirasyon: ${setup.code} (louvri sit Super Admin nan pou kreye kont lan)`);
     return;
   }
   const hash = await bcrypt.hash(cfg.ADMIN_PASSWORD, 12);

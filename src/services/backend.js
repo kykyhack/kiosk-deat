@@ -122,6 +122,8 @@ export const admin = {
     return safe(async () => { const r = await call(null, 'POST', '/auth/super/login', { email, password }); setToken('super', r.token); return { ok: true }; });
   },
   logout() { if (!LIVE) platform.logoutSuper(); setToken('super', null); },
+  async needsSetup() { if (!LIVE) return false; try { return (await call(null, 'GET', '/setup/status')).needsSetup; } catch { return false; } },
+  async setup(b) { return safe(async () => { const r = await call(null, 'POST', '/setup', b); setToken('super', r.token); return { ok: true }; }); },
   async overview() {
     if (!LIVE) { const s = platform.getState(); return { ...s, orders: bus.getOrders() }; }
     return call('super', 'GET', '/admin/overview');

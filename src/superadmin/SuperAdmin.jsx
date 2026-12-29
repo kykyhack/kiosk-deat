@@ -585,6 +585,53 @@ function Modal({ modal, data, close, refresh, say }) {
 }
 
 function SuperLogin({ onDone }) {
+  const [setupMode, setSetupMode] = useState(false);
+  useEffect(() => { api.needsSetup().then(setSetupMode); }, []);
+  return setupMode ? <SuperSetup onDone={onDone} /> : <SuperLoginForm onDone={onDone} />;
+}
+
+// Premye fwa: kreye kont super admin nan ak kòd konfigirasyon ki nan log sèvè a.
+function SuperSetup({ onDone }) {
+  const [f, setF] = useState({ code: '', name: '', email: '', password: '', confirm: '' });
+  const [error, setError] = useState('');
+  const set = (k) => (e) => { setF((x) => ({ ...x, [k]: e.target.value })); setError(''); };
+  const submit = async (e) => {
+    e.preventDefault();
+    if (f.password.length < 10) return setError('Modpas la dwe gen omwen 10 karaktè.');
+    if (f.password !== f.confirm) return setError('De modpas yo pa menm.');
+    const r = await api.setup({ code: f.code, name: f.name, email: f.email, password: f.password });
+    if (!r.ok) return setError(r.error);
+    return onDone();
+  };
+  return (
+    <div className="auth">
+      <section className="auth-side">
+        <img className="auth-logo" src={logo} alt="D-eat Food and Grocery" />
+        <div>
+          <h1>Premye <em>konfigirasyon</em></h1>
+          <p>Kreye kont Super Admin nan. Se sèl fwa paj sa a parèt: apre sa, se ak imèl ak modpas sa a w ap konekte.</p>
+        </div>
+        <small>Kòd konfigirasyon an parèt nan log sèvè a lè l demare.</small>
+      </section>
+      <form className="auth-main" onSubmit={submit}>
+        <h2>Kreye kont lan</h2>
+        <span className="auth-label">Kòd konfigirasyon</span>
+        <input className="auth-input" value={f.code} onChange={set('code')} placeholder="A1B2C3D4" autoComplete="off" />
+        <span className="auth-label">Non</span>
+        <input className="auth-input" value={f.name} onChange={set('name')} placeholder="Non ou" />
+        <span className="auth-label">Imèl</span>
+        <input className="auth-input" type="email" autoComplete="username" value={f.email} onChange={set('email')} placeholder="non@d-eat.ht" />
+        <span className="auth-label">Modpas (omwen 10 karaktè)</span>
+        <input className="auth-input" type="password" autoComplete="new-password" value={f.password} onChange={set('password')} />
+        <input className="auth-input" type="password" autoComplete="new-password" value={f.confirm} onChange={set('confirm')} placeholder="Konfime modpas la" />
+        {error && <p className="auth-error" role="alert">{error}</p>}
+        <button type="submit" className="auth-submit" disabled={!f.code || !f.email || !f.password}>Kreye kont Super Admin nan</button>
+      </form>
+    </div>
+  );
+}
+
+function SuperLoginForm({ onDone }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
