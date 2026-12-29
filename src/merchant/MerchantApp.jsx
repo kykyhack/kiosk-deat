@@ -3,6 +3,7 @@ import { formatHTG } from '../i18n.js';
 import * as connector from '../services/connector.js';
 import * as bus from '../services/orderBus.js';
 import * as platform from '../services/platform.js';
+import { LIVE, merchant as merchantApi } from '../services/backend.js';
 import { makeDemoOrders } from './demoOrders.js';
 import logo from '../assets/logo-deat.png';
 import { IconBag, IconUtensils, IconClock, IconCheck, IconPin } from '../components/Icons.jsx';
@@ -46,6 +47,7 @@ function minutesSince(t, now) {
 }
 
 function loadOrders() {
+  if (LIVE) return [];
   let orders = bus.getOrders();
   if (!orders.length) {
     orders = makeDemoOrders();
@@ -74,7 +76,7 @@ function beep() {
 function MerchantBoard({ session, onLogout }) {
   const [page, setPage] = useState('orders');
   const [orders, setOrders] = useState(loadOrders);
-  const [paused, setPaused] = useState(bus.isPaused());
+  const [paused, setPaused] = useState(LIVE ? !!session.kiosks?.some((k) => k.paused) : bus.isPaused());
   const [now, setNow] = useState(Date.now());
   const restaurant = { name: session.restaurant.name, kioskLabel: session.restaurant.zone, id: session.restaurant.id };
   const [fresh, setFresh] = useState(() => new Set());
@@ -83,35 +85,41 @@ function MerchantBoard({ session, onLogout }) {
 
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(id); }, []);
 
-  // Nouvo kòmand ki soti nan kiosk kliyan an.
-  useEffect(() => bus.subscribe((type) => {
-    if (type === 'pause') setPaused(bus.isPaused());
-    if (type !== 'orders') return;
-    const next = bus.getOrders();
+  // Nouvo kòmand ki soti nan kiosk yo (demo: evènman; live: chak 3 segonn).
+  const first = useRef(true);
+  const refresh = useCallback(async () => {
+    let next;
+    try { next = await merchantApi.orders(session.restaurant.id); } catch { return; }
+    if (!LIVE) next = bus.getOrders();
     const added = next.filter((o) => !known.current.has(o.id));
     added.forEach((o) => known.current.add(o.id));
-    if (added.length) {
+    if (added.length && !first.current) {
       beep();
       setFresh((s) => new Set([...s, ...added.map((o) => o.id)]));
       setTimeout(() => setFresh((s) => { const n = new Set(s); added.forEach((o) => n.delete(o.id)); return n; }), 8000);
     }
+    first.current = false;
     setOrders(next);
-  }), []);
+  }, [session.restaurant.id]);
+  useEffect(() => {
+    if (LIVE) { refresh(); const id = setInterval(refresh, 3000); return () => clearInterval(id); }
+    first.current = false;
+    return bus.subscribe((type) => { if (type === 'pause') setPaused(bus.isPaused()); if (type === 'orders') refresh(); });
+  }, [refresh]);
 
   const update = useCallback((id, patch) => {
-    const next = bus.getOrders().map((o) => (o.id === id ? { ...o, ...patch } : o));
-    bus.saveOrders(next);
-    setOrders(next);
+    setOrders((list) => list.map((o) => (o.id === id ? { ...o, ...patch } : o)));
   }, []);
 
-  const advance = (o) => {
-    if (o.status === 'unpaid') { update(o.id, { status: 'new', paidAt: Date.now() }); platform.creditCustomer(o.customerId, o.total); }
-    else if (o.status === 'new') update(o.id, { status: 'preparing', acceptedAt: Date.now() });
-    else if (o.status === 'preparing') update(o.id, { status: 'ready', readyAt: Date.now() });
-    else if (o.status === 'ready') update(o.id, { status: 'done', doneAt: Date.now() });
+  const advance = async (o) => {
+    const next = { unpaid: 'new', new: 'preparing', preparing: 'ready', ready: 'done' }[o.status];
+    update(o.id, { status: next });
+    try { await merchantApi.advance(o); } catch { /* */ }
+    refresh();
   };
 
-  const togglePause = () => { bus.setPaused(!paused); setPaused(!paused); };
+
+  const togglePause = () => { merchantApi.setPaused(!paused); setPaused(!paused); };
 
   const resetDemo = () => {
     const demo = makeDemoOrders();
@@ -224,7 +232,7 @@ function MerchantBoard({ session, onLogout }) {
 
         {page === 'menu' && <MenuPage />}
         {page === 'sales' && <SalesPage orders={paidToday} unpaid={todays.length - paidToday.length} />}
-        {page === 'kiosk' && <KioskPage paused={paused} onToggle={togglePause} onReset={resetDemo} restaurant={restaurant} />}
+        {page === 'kiosk' && <KioskPage paused={paused} onToggle={togglePause} onReset={resetDemo} restaurant={restaurant} kiosks={session.kiosks || []} />}
 
       </main>
 
@@ -303,9 +311,9 @@ function Toggle({ on, onChange, label }) {
 function MenuPage() {
   const [menu, setMenu] = useState(null);
   const load = () => connector.getFullMenu().then(setMenu);
-  useEffect(() => { load(); return bus.subscribe((t) => { if (t === 'menu') load(); }); }, []);
+  useEffect(() => { load(); return LIVE ? undefined : bus.subscribe((t) => { if (t === 'menu') load(); }); }, []);
   if (!menu) return null;
-  const set = (id, patch) => { bus.setMenuOverride(id, patch); load(); };
+  const set = async (id, patch) => { await merchantApi.setOverride(id, patch); load(); };
   return (
     <section className="m-panel">
       <p className="m-panel-intro">Chanjman yo parèt touswit sou kiosk la. Yon plat ki "fini" rete vizib, men kliyan yo pa ka kòmande l.</p>
@@ -374,7 +382,7 @@ function SalesPage({ orders, unpaid }) {
   );
 }
 
-function KioskPage({ paused, onToggle, onReset, restaurant }) {
+function KioskPage({ paused, onToggle, onReset, kiosks }) {
   return (
     <section className="m-panel m-kiosk">
       <div className="m-kiosk-grid">
@@ -389,17 +397,17 @@ function KioskPage({ paused, onToggle, onReset, restaurant }) {
         <div className="m-box">
           <span className="m-box-label">Kiosk restoran an</span>
           <dl className="m-dl">
-            {platform.getState().kiosks.filter((k) => k.restaurantId === restaurant.id).map((k) => (
+            {kiosks.map((k) => (
               <div key={k.id}><dt>{k.label} · {k.place}</dt><dd className={platform.kioskOnline(k) ? 'ok' : 'off'}>{k.status === 'disabled' ? 'Dezaktive' : platform.kioskOnline(k) ? 'Online' : 'Offline'}</dd></div>
             ))}
           </dl>
           <p>Se D-eat ki kreye ak konekte kiosk yo. Kontakte D-eat pou ajoute yon lòt.</p>
-          <a className="m-link" href="./" target="_blank" rel="noopener"><IconExternal size={18} />Louvri ekran kliyan an</a>
+          <a className="m-link" href={import.meta.env.VITE_KIOSK_URL || './'} target="_blank" rel="noopener"><IconExternal size={18} />Louvri ekran kliyan an</a>
         </div>
         <div className="m-box">
           <span className="m-box-label">Demo</span>
           <p>Louvri ekran kliyan an nan yon lòt onglè, pase yon kòmand, epi l ap parèt isit la ak yon son.</p>
-          <button type="button" className="m-ghost" onClick={onReset}><IconBox size={18} />Remete kòmann egzanp yo</button>
+          {!LIVE && <button type="button" className="m-ghost" onClick={onReset}><IconBox size={18} />Remete kòmann egzanp yo</button>}
         </div>
       </div>
     </section>
@@ -426,10 +434,12 @@ function Ticket({ o, restaurant }) {
 
 // ── Login machann ─────────────────────────
 export default function MerchantApp() {
-  const [session, setSession] = useState(() => platform.merchantSession());
-  useEffect(() => platform.subscribe(() => setSession(platform.merchantSession())), []);
-  if (!session) return <MerchantLogin onDone={() => setSession(platform.merchantSession())} />;
-  return <MerchantBoard key={session.merchant.id} session={session} onLogout={() => { platform.logoutMerchant(); setSession(null); }} />;
+  const [session, setSession] = useState(undefined);
+  const load = () => merchantApi.session().then(setSession).catch(() => setSession(null));
+  useEffect(() => { load(); }, []);
+  if (session === undefined) return null;
+  if (!session) return <MerchantLogin onDone={load} />;
+  return <MerchantBoard key={session.merchant.id} session={session} onLogout={() => { merchantApi.logout(); setSession(null); }} />;
 }
 
 function MerchantLogin({ onDone }) {
@@ -447,8 +457,8 @@ function MerchantLogin({ onDone }) {
     return set((v) => (v.length >= max ? v : v + k));
   };
   useEffect(() => { if (field === 'phone' && phone.length === 8) setField('pin'); }, [phone, field]);
-  const submit = () => {
-    const r = platform.loginMerchant(phone, pin);
+  const submit = async () => {
+    const r = await merchantApi.login(phone, pin);
     if (!r.ok) { setError(r.error); setPin(''); return; }
     onDone();
   };
@@ -479,7 +489,7 @@ function MerchantLogin({ onDone }) {
           ))}
         </div>
         <button type="button" className="auth-submit" disabled={phone.length !== 8 || pin.length !== 4} onClick={submit}>Antre</button>
-        <small className="auth-demo">Demo: telefòn 3700 0000 · PIN 1234</small>
+        {!LIVE && <small className="auth-demo">Demo: telefòn 3700 0000 · PIN 1234</small>}
       </section>
     </div>
   );

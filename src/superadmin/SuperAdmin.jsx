@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import * as platform from '../services/platform.js';
+import { LIVE, admin as api } from '../services/backend.js';
 import * as bus from '../services/orderBus.js';
 import { formatHTG } from '../i18n.js';
 import logo from '../assets/logo-deat.png';
@@ -83,31 +84,33 @@ export function KioskDevice({ off }) {
 }
 
 export default function SuperAdmin() {
-  const [session, setSession] = useState(() => platform.superSession());
-  if (!session) return <SuperLogin onDone={() => setSession(platform.superSession())} />;
-  return <Console onLogout={() => { platform.logoutSuper(); setSession(null); }} />;
+  const [session, setSession] = useState(() => api.hasSession());
+  if (!session) return <SuperLogin onDone={() => setSession(api.hasSession())} />;
+  return <Console onLogout={() => { api.logout(); setSession(false); }} />;
 }
 
 function Console({ onLogout }) {
   const [page, setPage] = useState('kiosks');
-  const [data, setData] = useState(() => platform.getState());
-  const [orders, setOrders] = useState(() => bus.getOrders());
+  const [data, setData] = useState(null);
+  const [orders, setOrders] = useState([]);
   const [resto, setResto] = useState('all');
   const [restoOpen, setRestoOpen] = useState(false);
   const [modal, setModal] = useState(null);
   const [toast, setToast] = useState(null);
 
+  const refresh = async () => {
+    try { const d = await api.overview(); setData(d); setOrders(d.orders || []); } catch (e) { if (e.status === 401) onLogout(); }
+  };
   useEffect(() => {
-    const refresh = () => setData(platform.getState());
-    const a = platform.subscribe(refresh);
-    const b = bus.subscribe((t) => { if (t === 'orders') setOrders(bus.getOrders()); });
-    const id = setInterval(refresh, 30000);
-    return () => { a(); b(); clearInterval(id); };
-  }, []);
-
-  const refresh = () => setData(platform.getState());
+    refresh();
+    const offA = LIVE ? () => {} : platform.subscribe(refresh);
+    const offB = LIVE ? () => {} : bus.subscribe(refresh);
+    const id = setInterval(refresh, LIVE ? 10000 : 30000);
+    return () => { offA(); offB(); clearInterval(id); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const say = (t) => { setToast(t); clearTimeout(say.t); say.t = setTimeout(() => setToast(null), 2800); };
 
+  if (!data) return <div className="sa"><p className="sa-empty" style={{ margin: 'auto' }}>Chajman…</p></div>;
   const restoName = resto === 'all' ? 'Tout restoran' : data.restaurants.find((r) => r.id === resto)?.name;
   const inResto = (id) => resto === 'all' || id === resto;
   const startOfDay = new Date(new Date().setHours(0, 0, 0, 0)).getTime();
@@ -200,13 +203,13 @@ function KiosksPage({ data, orders, ordersToday, inResto, refresh, say, setModal
   const sel = shown.find((k) => k.id === selId) || shown[0] || null;
   const online = list.filter((k) => kioskState(k).id === 'online').length;
 
-  const act = (k, a) => {
+  const act = async (k, a) => {
     setMenuFor(null);
     if (a === 'edit') setModal({ type: 'kiosk', kiosk: k });
-    if (a === 'code') { const c = platform.newKioskCode(k.id); refresh(); setModal({ type: 'code', kiosk: { ...k, code: c } }); }
+    if (a === 'code') { const c = await api.newKioskCode(k.id); refresh(); setModal({ type: 'code', kiosk: { ...k, code: c } }); }
     if (a === 'show') setModal({ type: 'code', kiosk: k });
-    if (a === 'toggle') { platform.updateKiosk(k.id, { status: k.status === 'disabled' ? 'active' : 'disabled' }); refresh(); say(k.status === 'disabled' ? `${k.label} reaktive.` : `${k.label} dezaktive.`); }
-    if (a === 'restart') { platform.updateKiosk(k.id, { lastSeen: Date.now() }); refresh(); say(`Siy relanse voye bay ${k.label}.`); }
+    if (a === 'toggle') { await api.updateKiosk(k.id, { status: k.status === 'disabled' ? 'active' : 'disabled' }); refresh(); say(k.status === 'disabled' ? `${k.label} reaktive.` : `${k.label} dezaktive.`); }
+    if (a === 'restart') { await api.restartKiosk(k.id); refresh(); say(`Siy relanse voye bay ${k.label}.`); }
     if (a === 'delete') setModal({ type: 'delete', kiosk: k });
   };
 
@@ -382,7 +385,7 @@ function RestaurantsPage({ data, inResto, refresh, say, setModal }) {
           <td><span className={`sa-chip ${r.active ? 's-ok' : 's-off'}`}>{r.active ? 'Aktif' : 'Sispann'}</span></td>
           <td className="sa-td-actions">
             <button type="button" onClick={() => setModal({ type: 'restaurant', restaurant: r })}>Modifye</button>
-            <button type="button" onClick={() => { platform.updateRestaurant(r.id, { active: !r.active }); refresh(); say(r.active ? `${r.name} sispann.` : `${r.name} aktive.`); }}>{r.active ? 'Sispann' : 'Aktive'}</button>
+            <button type="button" onClick={async () => { await api.updateRestaurant(r.id, { active: !r.active }); refresh(); say(r.active ? `${r.name} sispann.` : `${r.name} aktive.`); }}>{r.active ? 'Sispann' : 'Aktive'}</button>
           </td>
         </tr>
       ))}
@@ -403,8 +406,8 @@ function MerchantsPage({ data, inResto, refresh, say, setModal }) {
           <td>{m.role === 'owner' ? 'Pwopriyetè' : 'Kesye'}</td>
           <td><span className={`sa-chip ${m.active ? 's-ok' : 's-off'}`}>{m.active ? 'Aktif' : 'Dezaktive'}</span></td>
           <td className="sa-td-actions">
-            <button type="button" onClick={() => { const pin = platform.resetMerchantPin(m.id); refresh(); setModal({ type: 'pin', merchant: { ...m, pin } }); }}>Nouvo PIN</button>
-            <button type="button" onClick={() => { platform.updateMerchant(m.id, { active: !m.active }); refresh(); say(m.active ? `Kont ${m.name} dezaktive.` : `Kont ${m.name} reaktive.`); }}>{m.active ? 'Dezaktive' : 'Reaktive'}</button>
+            <button type="button" onClick={async () => { const pin = await api.resetMerchantPin(m.id); refresh(); setModal({ type: 'pin', merchant: { ...m, pin } }); }}>Nouvo PIN</button>
+            <button type="button" onClick={async () => { await api.updateMerchant(m.id, { active: !m.active }); refresh(); say(m.active ? `Kont ${m.name} dezaktive.` : `Kont ${m.name} reaktive.`); }}>{m.active ? 'Dezaktive' : 'Reaktive'}</button>
           </td>
         </tr>
       ))}
@@ -443,18 +446,18 @@ function SettingsPage({ refresh, say }) {
     <div className="sa-grid3">
       <div className="sa-card sa-box">
         <span className="sa-box-label">Lyen yo</span>
-        <a href="./" target="_blank" rel="noopener">Kiosk kliyan an</a>
-        <a href="./machann.html" target="_blank" rel="noopener">Espas machann</a>
+        <a href={import.meta.env.VITE_KIOSK_URL || './'} target="_blank" rel="noopener">Kiosk kliyan an</a>
+        <a href={import.meta.env.VITE_MERCHANT_URL || './machann.html'} target="_blank" rel="noopener">Espas machann</a>
       </div>
       <div className="sa-card sa-box">
         <span className="sa-box-label">Sekirite</span>
-        <p>Vèsyon demo: done yo sere sèlman nan navigatè sa a. Lè n konekte Firebase, login yo ap pase pa Firebase Auth epi done yo ap pataje ant tout aparèy yo.</p>
+        <p>{LIVE ? 'Konekte ak API D-eat la. Modpas ak PIN yo chifre (bcrypt), sesyon yo ekspire otomatikman, epi kiosk yo itilize jeton pa yo.' : 'Vèsyon demo: done yo sere sèlman nan navigatè sa a.'}</p>
       </div>
-      <div className="sa-card sa-box">
+      {!LIVE && <div className="sa-card sa-box">
         <span className="sa-box-label">Demo</span>
         <p>Remete restoran, kiosk, machann ak kliyan egzanp yo.</p>
-        <button type="button" className="sa-outline" onClick={() => { platform.resetDemo(); refresh(); say('Done demo yo remete.'); }}><IcSync size={18} />Remete done demo yo</button>
-      </div>
+        <button type="button" className="sa-outline" onClick={async () => { await api.resetDemo(); refresh(); say('Done demo yo remete.'); }}><IcSync size={18} />Remete done demo yo</button>
+      </div>}
     </div>
   );
 }
@@ -513,7 +516,7 @@ function Modal({ modal, data, close, refresh, say }) {
         <p className="sa-modal-text">Tablèt la ap dekonekte e l ap bezwen yon nouvo kòd pou l rekonekte. Ou pa ka defèt aksyon sa a.</p>
         <div className="sa-modal-actions">
           <button type="button" className="sa-outline" onClick={close}>Anile</button>
-          <button type="button" className="sa-red" onClick={() => { platform.removeKiosk(modal.kiosk.id); refresh(); close(); say(`${modal.kiosk.label} efase.`); }}>Efase kiosk la</button>
+          <button type="button" className="sa-red" onClick={async () => { await api.removeKiosk(modal.kiosk.id); refresh(); close(); say(`${modal.kiosk.label} efase.`); }}>Efase kiosk la</button>
         </div>
       </ModalShell>
     );
@@ -529,9 +532,9 @@ function Modal({ modal, data, close, refresh, say }) {
           <label className="sa-field"><span>Non kiosk la</span><input value={form.label} onChange={set('label')} placeholder="Kiosk 01" /></label>
           <label className="sa-field"><span>Kote li ye</span><input value={form.place} onChange={set('place')} placeholder="Antre prensipal" /></label>
         </div>
-        <button type="button" className="sa-primary wide" disabled={!ok} onClick={() => {
-          if (editing) { platform.updateKiosk(editing.id, { restaurantId: form.restaurantId, label: form.label.trim(), place: form.place.trim() }); refresh(); close(); say('Paramèt kiosk la anrejistre.'); }
-          else { const k = platform.addKiosk(form); refresh(); setResult(k); }
+        <button type="button" className="sa-primary wide" disabled={!ok} onClick={async () => {
+          if (editing) { await api.updateKiosk(editing.id, { restaurantId: form.restaurantId, label: form.label.trim(), place: form.place.trim() }); refresh(); close(); say('Paramèt kiosk la anrejistre.'); }
+          else { const k = await api.addKiosk(form); refresh(); setResult(k); }
         }}>{editing ? 'Anrejistre' : 'Kreye kiosk la'}</button>
       </ModalShell>
     );
@@ -546,9 +549,9 @@ function Modal({ modal, data, close, refresh, say }) {
           <label className="sa-field"><span>Zòn</span><input value={form.zone} onChange={set('zone')} placeholder="Pétion-Ville" /></label>
           <label className="sa-field"><span>Telefòn</span><input value={form.phone} onChange={set('phone')} placeholder="3700 0000" inputMode="tel" /></label>
         </div>
-        <button type="button" className="sa-primary wide" disabled={!ok} onClick={() => {
-          if (modal.restaurant) platform.updateRestaurant(modal.restaurant.id, { name: form.name.trim(), zone: form.zone.trim(), phone: form.phone.replace(/\D/g, '') });
-          else platform.addRestaurant(form);
+        <button type="button" className="sa-primary wide" disabled={!ok} onClick={async () => {
+          if (modal.restaurant) await api.updateRestaurant(modal.restaurant.id, { name: form.name.trim(), zone: form.zone.trim(), phone: form.phone.replace(/\D/g, '') });
+          else await api.addRestaurant(form);
           refresh(); close(); say('Restoran an anrejistre.');
         }}>Anrejistre</button>
       </ModalShell>
@@ -574,7 +577,7 @@ function Modal({ modal, data, close, refresh, say }) {
             <button type="button" className={form.role === 'cashier' ? 'on' : ''} onClick={() => setForm((f) => ({ ...f, role: 'cashier' }))}>Kesye</button>
           </div>
         </div>
-        <button type="button" className="sa-primary wide" disabled={!ok} onClick={() => { const m = platform.addMerchant(form); refresh(); setResult(m); }}>Kreye kont lan</button>
+        <button type="button" className="sa-primary wide" disabled={!ok} onClick={async () => { try { const m = await api.addMerchant(form); refresh(); setResult(m); } catch (e) { say(e.message); } }}>Kreye kont lan</button>
       </ModalShell>
     );
   }
@@ -585,9 +588,9 @@ function SuperLogin({ onDone }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
-    const r = platform.loginSuper(email, password);
+    const r = await api.login(email, password);
     if (!r.ok) return setError(r.error);
     return onDone();
   };
@@ -609,7 +612,7 @@ function SuperLogin({ onDone }) {
         <input className="auth-input" type="password" autoComplete="current-password" value={password} onChange={(e) => { setPassword(e.target.value); setError(''); }} placeholder="••••••••" />
         {error && <p className="auth-error" role="alert">{error}</p>}
         <button type="submit" className="auth-submit" disabled={!email || !password}>Antre</button>
-        <small className="auth-demo">Demo: admin@d-eat.ht · deat2026</small>
+        {!LIVE && <small className="auth-demo">Demo: admin@d-eat.ht · deat2026</small>}
       </form>
     </div>
   );

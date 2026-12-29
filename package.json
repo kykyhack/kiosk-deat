@@ -6,9 +6,11 @@
   "scripts": {
     "dev": "vite --host",
     "build": "vite build",
+    "build:sites": "node scripts/build-sites.mjs",
     "preview": "vite preview --host"
   },
   "dependencies": {
+    "@fontsource-variable/outfit": "^6.0.0",
     "@fontsource/instrument-serif": "^6.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

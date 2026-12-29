@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useOrder } from '../state/OrderContext.jsx';
 import { Keypad } from '../components/Common.jsx';
-import * as platform from '../services/platform.js';
+import { customer as customerApi } from '../services/backend.js';
 
 // Login kliyan sou kiosk la: telefòn → kòd SMS → (premye fwa) non.
 export default function CustomerLogin({ onClose }) {
@@ -12,27 +12,37 @@ export default function CustomerLogin({ onClose }) {
   const [name, setName] = useState('');
   const [demoCode, setDemoCode] = useState('');
   const [error, setError] = useState('');
+  const [signup, setSignup] = useState(null);
+  const [busy, setBusy] = useState(false);
 
   const value = step === 'phone' ? phone : code;
   const setValue = step === 'phone' ? setPhone : setCode;
   const max = step === 'phone' ? 8 : 6;
   const shown = step === 'phone' ? phone.replace(/(\d{4})(?=\d)/, '$1 ') : code.padEnd(6, '·').split('').join(' ');
 
-  const send = () => {
-    const r = platform.sendOtp(phone);
-    setDemoCode(r.demoCode);
+  const send = async () => {
+    setBusy(true);
+    const r = await customerApi.sendOtp(phone);
+    setBusy(false);
+    if (!r.ok) { setError(r.error); return; }
+    setDemoCode(r.demoCode || '');
     setStep('code');
     setError('');
   };
-  const verify = () => {
-    const r = platform.verifyOtp(phone, code);
-    if (!r.ok) { setError(t.accBadCode); setCode(''); return; }
-    if (r.isNew) { setStep('name'); return; }
+  const verify = async () => {
+    setBusy(true);
+    const r = await customerApi.verify(phone, code);
+    setBusy(false);
+    if (!r.ok) { setError(r.error === 'Kòd la pa bon.' || !r.error ? t.accBadCode : r.error); setCode(''); return; }
+    if (r.isNew) { setSignup(r.signupToken || null); setStep('name'); return; }
     actions.setCustomer(r.customer);
     onClose();
   };
-  const create = () => {
-    const c = platform.registerCustomer(phone, name);
+  const create = async () => {
+    setBusy(true);
+    const c = await customerApi.register(phone, name, signup).catch((e) => { setError(e.message); return null; });
+    setBusy(false);
+    if (!c) return;
     actions.setCustomer(c);
     onClose();
   };
@@ -44,7 +54,7 @@ export default function CustomerLogin({ onClose }) {
         <p>{step === 'phone' ? t.accSub : step === 'code' ? t.accCodeHint(phone.replace(/(\d{4})(?=\d)/, '$1 ')) : t.accNameSub}</p>
 
         {step === 'name' ? (
-          <input className="acc-name" value={name} maxLength={18} autoFocus placeholder="DON" onChange={(e) => setName(e.target.value.toUpperCase())} />
+          <>{error && <span className="acc-error" role="alert">{error}</span>}<input className="acc-name" value={name} maxLength={18} autoFocus placeholder="DON" onChange={(e) => setName(e.target.value.toUpperCase())} /></>
         ) : (
           <>
             <div className="acc-display" aria-live="polite">
@@ -65,9 +75,9 @@ export default function CustomerLogin({ onClose }) {
 
         <div className="modal-actions">
           <button type="button" className="btn btn-outline" onClick={onClose}>{t.accCancel}</button>
-          {step === 'phone' && <button type="button" className="btn btn-primary" disabled={phone.length !== 8} onClick={send}>{t.accSend}</button>}
-          {step === 'code' && <button type="button" className="btn btn-primary" disabled={code.length !== 6} onClick={verify}>{t.accVerify}</button>}
-          {step === 'name' && <button type="button" className="btn btn-primary" disabled={name.trim().length < 2} onClick={create}>{t.accCreate}</button>}
+          {step === 'phone' && <button type="button" className="btn btn-primary" disabled={busy || phone.length !== 8} onClick={send}>{t.accSend}</button>}
+          {step === 'code' && <button type="button" className="btn btn-primary" disabled={busy || code.length !== 6} onClick={verify}>{t.accVerify}</button>}
+          {step === 'name' && <button type="button" className="btn btn-primary" disabled={busy || name.trim().length < 2} onClick={create}>{t.accCreate}</button>}
         </div>
       </div>
     </div>

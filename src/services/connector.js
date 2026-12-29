@@ -11,28 +11,35 @@
 import { sampleRestaurant, sampleCategories, sampleItems } from '../data/sampleMenu.js';
 import { nextOrderNumber, publishOrder, getMenuOverrides } from './orderBus.js';
 import { getBinding, creditCustomer } from './platform.js';
+import { LIVE, call, kiosk as kioskApi, merchant as merchantApi } from './backend.js';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Mòd demo: peman yo konfime otomatikman apre DEMO_PAY_MS milisegond.
-export const DEMO_MODE = true;
+export const DEMO_MODE = !LIVE || import.meta.env.VITE_DEMO_PAYMENTS === '1';
 const DEMO_PAY_MS = 6000;
 
 const payments = new Map();
 
 /** Meni konplè a (pou tablo machann nan), ak chanjman machann nan fè yo. */
 export async function getFullMenu() {
-  return { categories: sampleCategories, items: applyOverrides(sampleItems) };
+  const ov = LIVE ? await merchantApi.overrides() : getMenuOverrides();
+  return { categories: sampleCategories, items: applyOverrides(sampleItems, ov) };
 }
 
-function applyOverrides(items) {
-  const ov = getMenuOverrides();
+function applyOverrides(items, overrides) {
+  const ov = overrides || getMenuOverrides();
   return items.map((i) => ({ ...i, ...(ov[i.id] || {}) }));
 }
 
 /** Enfòmasyon restoran kiosk la mare ak li a. */
 export async function getRestaurant() {
   // TODO D-eat: li restoran an selon kioskId ki sere sou aparèy la apre koneksyon (pairing).
+  if (LIVE) {
+    const b = await kioskApi.binding();
+    if (!b) return sampleRestaurant;
+    return { ...sampleRestaurant, id: b.restaurant.id, name: b.restaurant.name, area: b.restaurant.zone, kioskId: b.kiosk.id, kioskLabel: b.kiosk.label };
+  }
   await wait(150);
   const b = getBinding();
   if (!b || !b.restaurant) return sampleRestaurant;
@@ -42,10 +49,11 @@ export async function getRestaurant() {
 /** Meni an: kategori + plat ki vizib sou kiosk la. */
 export async function getMenu() {
   // TODO D-eat: menm meni ak app la, filtre ak visibleKiosk. Koute chanjman an tan reyèl si posib.
-  await wait(200);
+  const ov = LIVE ? (await kioskApi.binding())?.overrides || {} : undefined;
+  if (!LIVE) await wait(200);
   return {
     categories: sampleCategories,
-    items: applyOverrides(sampleItems).filter((i) => i.visibleKiosk),
+    items: applyOverrides(sampleItems, ov).filter((i) => i.visibleKiosk),
   };
 }
 
@@ -56,6 +64,7 @@ export async function getMenu() {
  */
 export async function startPayment(req) {
   // TODO D-eat: rele API MonCash / NatCash (QR oswa demann sou nimewo) oswa terminal kat la.
+  if (LIVE) return call('kiosk', 'POST', '/kiosk/payments', { amount: req.amount, method: req.method, mode: req.mode });
   await wait(400);
   const paymentId = 'pay_' + Date.now();
   payments.set(paymentId, { ...req, status: 'pending', startedAt: Date.now() });
@@ -65,6 +74,7 @@ export async function startPayment(req) {
 /** Estati yon peman: 'pending' | 'paid' | 'failed' | 'cancelled'. */
 export async function getPaymentStatus(paymentId) {
   // TODO D-eat: verifye estati a sou sèvè a (pa janm fè kliyan an konfyans sèlman).
+  if (LIVE) return (await call('kiosk', 'GET', `/kiosk/payments/${paymentId}`)).status;
   await wait(150);
   const p = payments.get(paymentId);
   if (!p) return 'failed';
@@ -74,12 +84,14 @@ export async function getPaymentStatus(paymentId) {
 
 /** Anile yon peman ki poko fini. */
 export async function cancelPayment(paymentId) {
+  if (LIVE) { await call('kiosk', 'POST', `/kiosk/payments/${paymentId}/cancel`, {}).catch(() => {}); return; }
   const p = payments.get(paymentId);
   if (p && p.status === 'pending') p.status = 'cancelled';
 }
 
 /** Sèlman pou demo: fòse yon peman konfime. */
 export function simulatePaid(paymentId) {
+  if (LIVE) { call('kiosk', 'POST', `/kiosk/payments/${paymentId}/demo-confirm`, {}).catch(() => {}); return; }
   const p = payments.get(paymentId);
   if (p) p.status = 'paid';
 }
@@ -91,11 +103,17 @@ export function simulatePaid(paymentId) {
 export async function submitOrder(order, paymentId, opts = {}) {
   // TODO D-eat: ekri kòmand lan nan koleksyon kòmand D-eat la ak source: 'kiosk',
   // type (sou_plas / pou_pote_ale), customerName, table, paymentId.
+  if (LIVE) {
+    const { customerToken, ...clean } = order;
+    const r = await call('kiosk', 'POST', '/kiosk/orders', { ...clean, paymentId }, customerToken ? { 'X-Customer-Token': customerToken } : {});
+    return { orderId: r.orderId, orderNumber: r.orderNumber, order, paymentId, points: r.points };
+  }
   await wait(500);
   const orderId = 'ord_' + Date.now();
   const orderNumber = nextOrderNumber();
   // Demo: kòmand lan parèt sou tablo machann nan (machann.html) nan menm navigatè a.
-  publishOrder({ ...order, id: orderId, number: orderNumber, paymentId, status: opts.unpaid ? 'unpaid' : 'new', createdAt: Date.now() });
+  const { customerToken, ...stored } = order; // eslint-disable-line no-unused-vars
+  publishOrder({ ...stored, id: orderId, number: orderNumber, paymentId, status: opts.unpaid ? 'unpaid' : 'new', createdAt: Date.now() });
   // Pwen bonis: kont kliyan an jwenn pwen yo lè peman an konfime (kach: lè kesye a konfime).
   const points = opts.unpaid ? Math.floor(order.total / 50) : creditCustomer(order.customerId, order.total);
   return { orderId, orderNumber, order, paymentId, points: order.customerId ? points : 0 };

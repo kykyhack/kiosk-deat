@@ -9,7 +9,7 @@ import Cart from './screens/Cart.jsx';
 import NameTable from './screens/NameTable.jsx';
 import Payment from './screens/Payment.jsx';
 import Confirmation from './screens/Confirmation.jsx';
-import * as platform from './services/platform.js';
+import { LIVE, kiosk as kioskApi, watch } from './services/backend.js';
 import { Keypad } from './components/Common.jsx';
 
 const IDLE_MS = 90_000; // apre 90 segonn san moun manyen ekran an, nou mande si moun nan la toujou
@@ -22,15 +22,20 @@ export default function App() {
   const [warn, setWarn] = useState(0);
   const lastTouch = useRef(Date.now());
   const [paused, setPausedState] = useState(isPaused());
-  const [binding, setBinding] = useState(() => platform.getBinding());
+  const [binding, setBinding] = useState(undefined);
+  const refreshBinding = () => kioskApi.binding().then(setBinding).catch(() => {});
 
-  // Kiosk la bay siy lavi chak minit; Super Admin wè l Online.
+  // Kiosk la bay siy lavi chak minit; Super Admin wè l Online. Live: li li poz, estati ak meni an tou.
   useEffect(() => {
-    platform.heartbeat();
-    const id = setInterval(() => platform.heartbeat(), 60000);
-    const off = platform.subscribe(() => setBinding(platform.getBinding()));
+    refreshBinding();
+    kioskApi.heartbeat();
+    const id = setInterval(() => { kioskApi.heartbeat(); refreshBinding(); }, LIVE ? 20000 : 60000);
+    const off = watch(refreshBinding, 60000);
     return () => { clearInterval(id); off(); };
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (LIVE && binding) setPausedState(!!binding.kiosk.paused); }, [binding?.kiosk?.paused]); // eslint-disable-line react-hooks/exhaustive-deps
+  const overridesKey = LIVE ? JSON.stringify(binding?.overrides || {}) : '';
+  useEffect(() => { if (LIVE && binding) connector.getMenu().then(setMenu); }, [overridesKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Machann nan ka mete kiosk la an poz depi tablo li (demo: menm navigatè).
   useEffect(() => subscribe((type) => {
@@ -71,7 +76,8 @@ export default function App() {
     return () => clearInterval(id);
   }, [idleWatched, state.screen]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!binding) return <div className="kiosk" lang={state.lang}><Pairing t={t} onDone={() => setBinding(platform.getBinding())} /></div>;
+  if (binding === undefined) return <div className="loading"><span className="spinner" aria-label="…" /></div>;
+  if (!binding) return <div className="kiosk" lang={state.lang}><Pairing t={t} onDone={refreshBinding} /></div>;
   if (binding.kiosk.status === 'disabled') {
     return (
       <div className="kiosk" lang={state.lang}>
@@ -127,8 +133,8 @@ export default function App() {
 function Pairing({ t, onDone }) {
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
-  const submit = (c) => {
-    const r = platform.pairKiosk(c);
+  const submit = async (c) => {
+    const r = await kioskApi.pair(c);
     if (!r.ok) { setError(r.error); setCode(''); return; }
     onDone();
   };
@@ -149,7 +155,7 @@ function Pairing({ t, onDone }) {
         </div>
         {error && <p className="pair-error" role="alert">{error}</p>}
         <Keypad className="pair-keypad" onDigit={digit} onBackspace={() => setCode((c) => c.slice(0, -1))} onClear={() => setCode('')} clearLabel="C" />
-        <small>Demo: 482 913</small>
+        {!LIVE && <small>Demo: 482 913</small>}
       </div>
     </main>
   );

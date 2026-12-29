@@ -1,0 +1,348 @@
+// Tout wout API yo: /api/auth, /api/kiosk, /api/merchant, /api/admin.
+import express from 'express';
+import bcrypt from 'bcryptjs';
+import crypto from 'node:crypto';
+import { rateLimit } from 'express-rate-limit';
+import { q, one, id, pool } from './db.js';
+import { sign, need, readCustomer } from './auth.js';
+import { sendSms } from './sms.js';
+
+const digits = (s) => String(s ?? '').replace(/\D/g, '');
+const now = () => Date.now();
+const code6 = () => String(crypto.randomInt(100000, 1000000));
+const pin4 = () => String(crypto.randomInt(1000, 10000));
+const bad = (res, status, error, extra = {}) => res.status(status).json({ error, ...extra });
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+const bool = (v) => (v === null || v === undefined ? null : v ? 1 : 0);
+
+const limiter = (max, minutes = 15) => rateLimit({ windowMs: minutes * 60000, max, standardHeaders: true, legacyHeaders: false, message: { error: 'Twòp esè. Tann kèk minit.' } });
+
+// ── Fòma done pou kliyan API a ─────────────────────────
+const fmtRestaurant = (r) => r && ({ id: r.id, name: r.name, zone: r.zone, phone: r.phone, active: !!r.active, createdAt: Number(r.created_at) });
+const fmtKiosk = (k, withCode = false) => k && ({
+  id: k.id, ref: k.ref, restaurantId: k.restaurant_id, label: k.label, place: k.place, status: k.status, paused: !!k.paused,
+  version: k.version, lastSeen: k.last_seen ? Number(k.last_seen) : null, createdAt: Number(k.created_at), ...(withCode ? { code: k.code } : {}),
+});
+const fmtMerchant = (m) => m && ({ id: m.id, restaurantId: m.restaurant_id, name: m.name, phone: m.phone, role: m.role, active: !!m.active, createdAt: Number(m.created_at) });
+const fmtCustomer = (c) => c && ({ id: c.id, name: c.name, phone: c.phone, points: c.points, orders: c.orders_count, createdAt: Number(c.created_at) });
+const fmtOrder = (o) => o && ({
+  id: o.id, restaurantId: o.restaurant_id, kioskId: o.kiosk_id, number: o.number, status: o.status, type: o.type, table: o.table_label,
+  customerName: o.customer_name, customerId: o.customer_id, items: typeof o.items === 'string' ? JSON.parse(o.items) : o.items,
+  total: o.total, payment: { method: o.payment_method, mode: o.payment_mode }, paymentId: o.payment_id,
+  createdAt: Number(o.created_at), updatedAt: Number(o.updated_at),
+});
+
+async function uniqueKioskCode() {
+  for (;;) { const c = code6(); if (!(await one('SELECT id FROM kiosks WHERE code = ?', [c]))) return c; }
+}
+
+async function creditPoints(order) {
+  if (!order.customer_id || order.points_credited) return 0;
+  const pts = Math.floor(order.total / 50);
+  await q('UPDATE customers SET points = points + ?, orders_count = orders_count + 1 WHERE id = ?', [pts, order.customer_id]);
+  await q('UPDATE orders SET points_credited = 1 WHERE id = ?', [order.id]);
+  return pts;
+}
+
+export default function routes(cfg) {
+  const r = express.Router();
+  const demoPayments = cfg.DEMO_PAYMENTS === '1';
+
+  r.get('/health', (req, res) => res.json({ ok: true, time: now() }));
+
+  // ══ AUTH ═══════════════════════════════════════════════
+  r.post('/auth/super/login', limiter(10), wrap(async (req, res) => {
+    const email = String(req.body.email || '').toLowerCase().trim();
+    const a = await one('SELECT * FROM admins WHERE email = ?', [email]);
+    if (!a || !(await bcrypt.compare(String(req.body.password || ''), a.password_hash))) return bad(res, 401, 'Imèl oswa modpas pa bon.');
+    res.json({ token: sign('super', { sub: a.id }), admin: { id: a.id, email: a.email, name: a.name } });
+  }));
+
+  r.post('/auth/merchant/login', limiter(10), wrap(async (req, res) => {
+    const m = await one('SELECT m.*, r.active AS r_active FROM merchants m JOIN restaurants r ON r.id = m.restaurant_id WHERE m.phone = ?', [digits(req.body.phone)]);
+    if (m?.locked_until && m.locked_until > now()) return bad(res, 423, 'Kont lan bloke pou 15 minit apre twòp esè.');
+    if (!m || !(await bcrypt.compare(digits(req.body.pin), m.pin_hash))) {
+      if (m) {
+        const fails = m.failed_attempts + 1;
+        await q('UPDATE merchants SET failed_attempts = ?, locked_until = ? WHERE id = ?', [fails >= 5 ? 0 : fails, fails >= 5 ? now() + 15 * 60000 : null, m.id]);
+      }
+      return bad(res, 401, 'Telefòn oswa PIN pa bon.');
+    }
+    if (!m.active) return bad(res, 403, 'Kont sa a dezaktive. Kontakte D-eat.');
+    if (!m.r_active) return bad(res, 403, 'Restoran sa a pa aktif.');
+    await q('UPDATE merchants SET failed_attempts = 0, locked_until = NULL WHERE id = ?', [m.id]);
+    const rest = await one('SELECT * FROM restaurants WHERE id = ?', [m.restaurant_id]);
+    res.json({ token: sign('merchant', { sub: m.id, rid: m.restaurant_id }), merchant: fmtMerchant(m), restaurant: fmtRestaurant(rest) });
+  }));
+
+  // Kliyan: kòd SMS (OTP) → jeton kliyan pou sesyon kiosk la.
+  r.post('/auth/customer/otp', limiter(8), need('kiosk'), wrap(async (req, res) => {
+    const phone = digits(req.body.phone);
+    if (phone.length !== 8) return bad(res, 400, 'Nimewo a dwe gen 8 chif.');
+    const code = code6();
+    await q('REPLACE INTO otps (phone, code_hash, expires_at, attempts) VALUES (?,?,?,0)', [phone, await bcrypt.hash(code, 8), now() + 5 * 60000]);
+    const sent = await sendSms(cfg, `+509${phone}`, `D-eat: kòd ou se ${code}. Li valab 5 minit.`);
+    res.json({ ok: true, ...(sent.dev ? { devCode: code } : {}) });
+  }));
+
+  r.post('/auth/customer/verify', limiter(15), need('kiosk'), wrap(async (req, res) => {
+    const phone = digits(req.body.phone);
+    const o = await one('SELECT * FROM otps WHERE phone = ?', [phone]);
+    if (!o || o.expires_at < now() || o.attempts >= 5) return bad(res, 400, 'Kòd la ekspire. Mande yon lòt.');
+    if (!(await bcrypt.compare(digits(req.body.code), o.code_hash))) {
+      await q('UPDATE otps SET attempts = attempts + 1 WHERE phone = ?', [phone]);
+      return bad(res, 400, 'Kòd la pa bon.');
+    }
+    await q('DELETE FROM otps WHERE phone = ?', [phone]);
+    const c = await one('SELECT * FROM customers WHERE phone = ?', [phone]);
+    if (c) return res.json({ isNew: false, customer: fmtCustomer(c), token: sign('customer', { sub: c.id }) });
+    // Pa gen kont: yon jeton kout pou l ka kreye kont lan ak non l.
+    res.json({ isNew: true, signupToken: sign('customer', { sub: null, phone }) });
+  }));
+
+  r.post('/auth/customer/register', need('kiosk'), wrap(async (req, res) => {
+    const t = readCustomer(req);
+    const name = String(req.body.name || '').trim().toUpperCase().slice(0, 40);
+    if (!t || !t.phone || name.length < 2) return bad(res, 400, 'Enfòmasyon yo pa konplè.');
+    const exists = await one('SELECT * FROM customers WHERE phone = ?', [t.phone]);
+    const c = exists || { id: id('c'), name, phone: t.phone, points: 0, orders_count: 0, created_at: now() };
+    if (!exists) await q('INSERT INTO customers (id, name, phone, points, orders_count, created_at) VALUES (?,?,?,?,?,?)', [c.id, c.name, c.phone, 0, 0, c.created_at]);
+    res.json({ customer: fmtCustomer(c), token: sign('customer', { sub: c.id }) });
+  }));
+
+  // ══ KIOSK ═══════════════════════════════════════════════
+  r.post('/kiosk/pair', limiter(10), wrap(async (req, res) => {
+    const k = await one('SELECT * FROM kiosks WHERE code = ?', [digits(req.body.code)]);
+    if (!k) return bad(res, 404, 'Kòd sa a pa egziste.');
+    if (k.status === 'disabled') return bad(res, 403, 'Kiosk sa a dezaktive. Kontakte D-eat.');
+    const tv = k.token_version + 1; // chak nouvo koneksyon dekonekte ansyen tablèt la
+    await q("UPDATE kiosks SET status = 'active', token_version = ?, last_seen = ? WHERE id = ?", [tv, now(), k.id]);
+    const rest = await one('SELECT * FROM restaurants WHERE id = ?', [k.restaurant_id]);
+    res.json({ token: sign('kiosk', { sub: k.id, rid: k.restaurant_id, tv }), kiosk: fmtKiosk({ ...k, status: 'active' }), restaurant: fmtRestaurant(rest) });
+  }));
+
+  r.get('/kiosk/me', need('kiosk'), wrap(async (req, res) => {
+    await q('UPDATE kiosks SET last_seen = ? WHERE id = ?', [now(), req.kiosk.id]);
+    const k = await one('SELECT * FROM kiosks WHERE id = ?', [req.kiosk.id]);
+    const rest = await one('SELECT * FROM restaurants WHERE id = ?', [k.restaurant_id]);
+    const overrides = await q('SELECT * FROM menu_overrides WHERE restaurant_id = ?', [k.restaurant_id]);
+    res.json({ kiosk: fmtKiosk(k), restaurant: fmtRestaurant(rest), overrides: overridesMap(overrides) });
+  }));
+
+  r.post('/kiosk/payments', need('kiosk'), wrap(async (req, res) => {
+    const amount = Math.round(Number(req.body.amount));
+    const method = String(req.body.method || '');
+    if (!amount || amount <= 0 || !['moncash', 'natcash', 'card'].includes(method)) return bad(res, 400, 'Peman an pa valid.');
+    const p = { id: id('pay'), amount, method, mode: String(req.body.mode || 'qr') };
+    await q('INSERT INTO payments (id, kiosk_id, restaurant_id, amount, method, mode, status, created_at) VALUES (?,?,?,?,?,?,?,?)',
+      [p.id, req.kiosk.id, req.kiosk.restaurant_id, amount, method, p.mode, 'pending', now()]);
+    // TODO: rele API MonCash / NatCash pou jwenn QR la; webhook la ap mete status = 'paid'.
+    res.json({ paymentId: p.id, qrData: `DEAT-${method}-${p.id}` });
+  }));
+
+  r.get('/kiosk/payments/:id', need('kiosk'), wrap(async (req, res) => {
+    const p = await one('SELECT status FROM payments WHERE id = ? AND kiosk_id = ?', [req.params.id, req.kiosk.id]);
+    res.json({ status: p ? p.status : 'failed' });
+  }));
+
+  r.post('/kiosk/payments/:id/cancel', need('kiosk'), wrap(async (req, res) => {
+    await q("UPDATE payments SET status = 'cancelled' WHERE id = ? AND kiosk_id = ? AND status = 'pending'", [req.params.id, req.kiosk.id]);
+    res.json({ ok: true });
+  }));
+
+  // Sèlman pou demo (DEMO_PAYMENTS=1): konfime yon peman san MonCash.
+  r.post('/kiosk/payments/:id/demo-confirm', need('kiosk'), wrap(async (req, res) => {
+    if (!demoPayments) return bad(res, 403, 'Mòd demo a pa aktif.');
+    await q("UPDATE payments SET status = 'paid' WHERE id = ? AND kiosk_id = ? AND status = 'pending'", [req.params.id, req.kiosk.id]);
+    res.json({ ok: true });
+  }));
+
+  r.post('/kiosk/orders', need('kiosk'), wrap(async (req, res) => {
+    const b = req.body || {};
+    const items = Array.isArray(b.items) ? b.items.slice(0, 60).map((it) => ({
+      itemId: String(it.itemId || ''), name: String(it.name || '').slice(0, 120), qty: Math.max(1, Math.min(99, parseInt(it.qty, 10) || 1)),
+      unitPrice: Math.max(0, Math.round(Number(it.unitPrice) || 0)), detail: it.detail ? String(it.detail).slice(0, 200) : '', selections: it.selections || {},
+    })) : [];
+    if (!items.length) return bad(res, 400, 'Kòmand lan vid.');
+    const total = items.reduce((s, it) => s + it.unitPrice * it.qty, 0);
+    const cash = b.payment?.method === 'cash';
+    if (!cash) {
+      const p = await one('SELECT * FROM payments WHERE id = ? AND kiosk_id = ?', [b.paymentId, req.kiosk.id]);
+      if (!p || p.status !== 'paid') return bad(res, 402, 'Peman an poko konfime.');
+      if (p.order_id) return bad(res, 409, 'Peman sa a deja itilize.');
+      if (p.amount !== total) return bad(res, 400, 'Montan peman an pa koresponn ak kòmand lan.');
+    }
+    const cust = readCustomer(req);
+    const customerId = cust?.sub || null;
+
+    const conn = await pool.getConnection();
+    let order;
+    try {
+      await conn.beginTransaction();
+      await conn.query('UPDATE restaurants SET order_seq = order_seq + 1 WHERE id = ?', [req.kiosk.restaurant_id]);
+      const [[rs]] = await conn.query('SELECT order_seq FROM restaurants WHERE id = ?', [req.kiosk.restaurant_id]);
+      const number = `K-${String(rs.order_seq % 1000).padStart(3, '0')}`;
+      order = {
+        id: id('ord'), restaurant_id: req.kiosk.restaurant_id, kiosk_id: req.kiosk.id, number, status: cash ? 'unpaid' : 'new',
+        type: b.type === 'pou_pote_ale' ? 'pou_pote_ale' : 'sou_plas', table_label: b.table ? String(b.table).slice(0, 10) : null,
+        customer_name: String(b.customerName || '').trim().toUpperCase().slice(0, 40) || 'KLIYAN', customer_id: customerId,
+        items: JSON.stringify(items), total, payment_method: cash ? 'cash' : b.payment?.method, payment_mode: cash ? 'counter' : b.payment?.mode || 'qr',
+        payment_id: cash ? null : b.paymentId, points_credited: 0, created_at: now(), updated_at: now(),
+      };
+      await conn.query('INSERT INTO orders SET ?', [order]);
+      if (!cash) await conn.query('UPDATE payments SET order_id = ? WHERE id = ?', [order.id, b.paymentId]);
+      await conn.commit();
+    } catch (e) { await conn.rollback(); throw e; } finally { conn.release(); }
+
+    const points = cash ? Math.floor(total / 50) : await creditPoints(order);
+    res.json({ orderId: order.id, orderNumber: order.number, points: customerId ? points : 0 });
+  }));
+
+  // ══ MACHANN ═══════════════════════════════════════════════
+  r.get('/merchant/me', need('merchant'), wrap(async (req, res) => {
+    const m = await one('SELECT * FROM merchants WHERE id = ?', [req.merchant.id]);
+    const rest = await one('SELECT * FROM restaurants WHERE id = ?', [m.restaurant_id]);
+    const kiosks = await q('SELECT * FROM kiosks WHERE restaurant_id = ? ORDER BY created_at', [m.restaurant_id]);
+    res.json({ merchant: fmtMerchant(m), restaurant: fmtRestaurant(rest), kiosks: kiosks.map((k) => fmtKiosk(k)) });
+  }));
+
+  r.get('/merchant/orders', need('merchant'), wrap(async (req, res) => {
+    const since = Date.now() - 36 * 3600000;
+    const rows = await q("SELECT * FROM orders WHERE restaurant_id = ? AND (created_at > ? OR status IN ('unpaid','new','preparing','ready')) ORDER BY created_at DESC LIMIT 300", [req.merchant.restaurant_id, since]);
+    res.json({ orders: rows.map(fmtOrder) });
+  }));
+
+  const FLOW = { unpaid: 'new', new: 'preparing', preparing: 'ready', ready: 'done' };
+  r.post('/merchant/orders/:id/advance', need('merchant'), wrap(async (req, res) => {
+    const o = await one('SELECT * FROM orders WHERE id = ? AND restaurant_id = ?', [req.params.id, req.merchant.restaurant_id]);
+    if (!o) return bad(res, 404, 'Kòmand sa a pa egziste.');
+    const next = FLOW[o.status];
+    if (!next) return bad(res, 400, 'Kòmand sa a fini deja.');
+    await q('UPDATE orders SET status = ?, updated_at = ? WHERE id = ?', [next, now(), o.id]);
+    if (o.status === 'unpaid') await creditPoints(o); // kach la resevwa nan kès la
+    res.json({ order: fmtOrder({ ...o, status: next, updated_at: now() }) });
+  }));
+
+  r.post('/merchant/pause', need('merchant'), wrap(async (req, res) => {
+    await q('UPDATE kiosks SET paused = ? WHERE restaurant_id = ?', [req.body.paused ? 1 : 0, req.merchant.restaurant_id]);
+    res.json({ ok: true, paused: !!req.body.paused });
+  }));
+
+  r.get('/merchant/menu-overrides', need('merchant'), wrap(async (req, res) => {
+    res.json({ overrides: overridesMap(await q('SELECT * FROM menu_overrides WHERE restaurant_id = ?', [req.merchant.restaurant_id])) });
+  }));
+
+  r.put('/merchant/menu-overrides/:itemId', need('merchant'), wrap(async (req, res) => {
+    const b = req.body || {};
+    await q(`INSERT INTO menu_overrides (restaurant_id, item_id, available, visible_kiosk, visible_app) VALUES (?,?,?,?,?)
+      ON DUPLICATE KEY UPDATE available = COALESCE(VALUES(available), available), visible_kiosk = COALESCE(VALUES(visible_kiosk), visible_kiosk), visible_app = COALESCE(VALUES(visible_app), visible_app)`,
+    [req.merchant.restaurant_id, String(req.params.itemId).slice(0, 60), bool(b.available), bool(b.visibleKiosk), bool(b.visibleApp)]);
+    res.json({ ok: true });
+  }));
+
+  // ══ SUPER ADMIN ═══════════════════════════════════════════════
+  const admin = express.Router();
+  admin.use(need('super'));
+
+  admin.get('/overview', wrap(async (req, res) => {
+    const start = new Date(); start.setHours(0, 0, 0, 0);
+    const [restaurants, kiosks, merchants, customers, orders] = await Promise.all([
+      q('SELECT * FROM restaurants ORDER BY created_at'),
+      q('SELECT * FROM kiosks ORDER BY created_at'),
+      q('SELECT * FROM merchants ORDER BY created_at'),
+      q('SELECT * FROM customers ORDER BY created_at DESC LIMIT 1000'),
+      q('SELECT * FROM orders WHERE created_at >= ? ORDER BY created_at DESC LIMIT 2000', [start.getTime() - 7 * 864e5]),
+    ]);
+    res.json({
+      restaurants: restaurants.map(fmtRestaurant), kiosks: kiosks.map((k) => fmtKiosk(k, true)), merchants: merchants.map(fmtMerchant),
+      customers: customers.map(fmtCustomer), orders: orders.map(fmtOrder),
+    });
+  }));
+
+  admin.post('/restaurants', wrap(async (req, res) => {
+    const name = String(req.body.name || '').trim();
+    if (!name) return bad(res, 400, 'Non restoran an obligatwa.');
+    const row = { id: id('resto'), name, zone: String(req.body.zone || '').trim(), phone: digits(req.body.phone), active: 1, order_seq: 0, created_at: now() };
+    await q('INSERT INTO restaurants SET ?', [row]);
+    res.json({ restaurant: fmtRestaurant(row) });
+  }));
+  admin.patch('/restaurants/:id', wrap(async (req, res) => {
+    const b = req.body; const set = {};
+    if (b.name !== undefined) set.name = String(b.name).trim();
+    if (b.zone !== undefined) set.zone = String(b.zone).trim();
+    if (b.phone !== undefined) set.phone = digits(b.phone);
+    if (b.active !== undefined) set.active = b.active ? 1 : 0;
+    if (Object.keys(set).length) await q('UPDATE restaurants SET ? WHERE id = ?', [set, req.params.id]);
+    res.json({ restaurant: fmtRestaurant(await one('SELECT * FROM restaurants WHERE id = ?', [req.params.id])) });
+  }));
+
+  admin.post('/kiosks', wrap(async (req, res) => {
+    const rest = await one('SELECT id FROM restaurants WHERE id = ?', [req.body.restaurantId]);
+    if (!rest) return bad(res, 400, 'Chwazi yon restoran.');
+    const n = (await one('SELECT COUNT(*) AS n FROM kiosks')).n + 1;
+    let ref = `DE-KS-${String(n).padStart(3, '0')}`;
+    while (await one('SELECT id FROM kiosks WHERE ref = ?', [ref])) ref = `DE-KS-${String(Math.floor(Math.random() * 9000) + 1000)}`;
+    const row = { id: id('kiosk'), ref, restaurant_id: rest.id, label: String(req.body.label || 'Kiosk').trim().slice(0, 80), place: String(req.body.place || '').trim().slice(0, 120), code: await uniqueKioskCode(), status: 'pending', paused: 0, version: '1.0.4', token_version: 1, last_seen: null, created_at: now() };
+    await q('INSERT INTO kiosks SET ?', [row]);
+    res.json({ kiosk: fmtKiosk(row, true) });
+  }));
+  admin.patch('/kiosks/:id', wrap(async (req, res) => {
+    const b = req.body; const set = {};
+    if (b.label !== undefined) set.label = String(b.label).trim().slice(0, 80);
+    if (b.place !== undefined) set.place = String(b.place).trim().slice(0, 120);
+    if (b.restaurantId !== undefined) set.restaurant_id = b.restaurantId;
+    if (b.status !== undefined && ['active', 'disabled'].includes(b.status)) set.status = b.status;
+    if (Object.keys(set).length) await q('UPDATE kiosks SET ? WHERE id = ?', [set, req.params.id]);
+    res.json({ kiosk: fmtKiosk(await one('SELECT * FROM kiosks WHERE id = ?', [req.params.id]), true) });
+  }));
+  admin.post('/kiosks/:id/code', wrap(async (req, res) => {
+    const code = await uniqueKioskCode();
+    // Nouvo kòd: ansyen tablèt la dekonekte (token_version chanje).
+    await q('UPDATE kiosks SET code = ?, token_version = token_version + 1 WHERE id = ?', [code, req.params.id]);
+    res.json({ code });
+  }));
+  admin.post('/kiosks/:id/restart', wrap(async (req, res) => {
+    // TODO: voye yon siy relanse bay tablèt la (li tcheke /kiosk/me chak minit).
+    res.json({ ok: true });
+  }));
+  admin.delete('/kiosks/:id', wrap(async (req, res) => {
+    await q('DELETE FROM kiosks WHERE id = ?', [req.params.id]);
+    res.json({ ok: true });
+  }));
+
+  admin.post('/merchants', wrap(async (req, res) => {
+    const phone = digits(req.body.phone);
+    const name = String(req.body.name || '').trim();
+    if (phone.length !== 8 || !name) return bad(res, 400, 'Non ak telefòn (8 chif) obligatwa.');
+    if (await one('SELECT id FROM merchants WHERE phone = ?', [phone])) return bad(res, 409, 'Gen yon kont ki deja itilize telefòn sa a.');
+    if (!(await one('SELECT id FROM restaurants WHERE id = ?', [req.body.restaurantId]))) return bad(res, 400, 'Chwazi yon restoran.');
+    const pin = pin4();
+    const row = { id: id('m'), restaurant_id: req.body.restaurantId, name, phone, pin_hash: await bcrypt.hash(pin, 10), role: req.body.role === 'cashier' ? 'cashier' : 'owner', active: 1, failed_attempts: 0, locked_until: null, created_at: now() };
+    await q('INSERT INTO merchants SET ?', [row]);
+    res.json({ merchant: { ...fmtMerchant(row), pin } }); // PIN an montre yon sèl fwa
+  }));
+  admin.patch('/merchants/:id', wrap(async (req, res) => {
+    if (req.body.active !== undefined) await q('UPDATE merchants SET active = ? WHERE id = ?', [req.body.active ? 1 : 0, req.params.id]);
+    res.json({ merchant: fmtMerchant(await one('SELECT * FROM merchants WHERE id = ?', [req.params.id])) });
+  }));
+  admin.post('/merchants/:id/pin', wrap(async (req, res) => {
+    const pin = pin4();
+    await q('UPDATE merchants SET pin_hash = ?, failed_attempts = 0, locked_until = NULL WHERE id = ?', [await bcrypt.hash(pin, 10), req.params.id]);
+    res.json({ pin });
+  }));
+
+  r.use('/admin', admin);
+  return r;
+}
+
+function overridesMap(rows) {
+  const out = {};
+  rows.forEach((o) => {
+    const v = {};
+    if (o.available !== null) v.available = !!o.available;
+    if (o.visible_kiosk !== null) v.visibleKiosk = !!o.visible_kiosk;
+    if (o.visible_app !== null) v.visibleApp = !!o.visible_app;
+    out[o.item_id] = v;
+  });
+  return out;
+}

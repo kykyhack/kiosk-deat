@@ -307,3 +307,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .auth-input:focus { border-color: var(--ink); }
 .auth-label { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin-top: 0.25rem; }
 :where(.auth) button { border: 0; background: none; padding: 0; }
+
+/* Polis tablo yo: Outfit (menm ak tablo D-eat yo) */
+:root:not(.x) { --font: 'Outfit Variable', 'Outfit', system-ui, -apple-system, 'Segoe UI', sans-serif; --display: var(--font); --serif: var(--font); }
+.m-head h1 em, .auth-side h1 em { font-style: normal; font-weight: 400; color: var(--muted); }
+.auth-side h1 em { color: var(--orange); }
+.m-head h1, .auth-side h1, .auth-main h2 { font-weight: 700; letter-spacing: -0.03em; }
+.m-side-out { border: 0; background: none; padding: 0; } .sa-actions { flex-wrap: wrap; }
