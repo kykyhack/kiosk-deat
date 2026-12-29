@@ -163,3 +163,10 @@ html:not(.x) { font-size: min(calc(100vw / 96), calc(100vh / 60)); }
 .sa-stats strong { font-weight: 600; }
 .sa-kiosk-text strong { font-weight: 600; }
 .sa-actions { flex-wrap: wrap; row-gap: 0.6rem; }
+.sa-fee-box { border: 1px solid var(--sa-line); border-radius: 0.9rem; padding: 1rem; display: flex; flex-direction: column; gap: 0.8rem; background: #FCFBFA; }
+.sa-fee-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.6rem; }
+.sa-fee-title { grid-column: 1 / -1; font-size: 0.85rem; font-weight: 600; color: #333; }
+.sa-field.big input { font-size: 1.3rem; font-weight: 700; }
+.sa-fee-hint { margin: 0; font-size: 0.82rem; color: var(--sa-muted); }
+.sa-com { color: var(--orange); }
+.sa-modal { max-height: calc(100vh - 2rem); overflow-y: auto; }

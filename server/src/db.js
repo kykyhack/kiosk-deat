@@ -111,6 +111,31 @@ const SCHEMA = [
     INDEX (restaurant_id, created_at),
     INDEX (kiosk_id)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS menu_categories (
+    id VARCHAR(40) PRIMARY KEY,
+    restaurant_id VARCHAR(40) NOT NULL,
+    name VARCHAR(80) NOT NULL,
+    sort INT NOT NULL DEFAULT 0,
+    updated_at BIGINT NOT NULL,
+    INDEX (restaurant_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS menu_items (
+    id VARCHAR(40) PRIMARY KEY,
+    restaurant_id VARCHAR(40) NOT NULL,
+    category_id VARCHAR(40) NULL,
+    name VARCHAR(120) NOT NULL,
+    description VARCHAR(500) NOT NULL DEFAULT '',
+    price INT NOT NULL,
+    image_url VARCHAR(300) NULL,
+    options JSON NULL,
+    available TINYINT(1) NOT NULL DEFAULT 1,
+    visible_kiosk TINYINT(1) NOT NULL DEFAULT 1,
+    visible_app TINYINT(1) NOT NULL DEFAULT 1,
+    sort INT NOT NULL DEFAULT 0,
+    created_at BIGINT NOT NULL,
+    updated_at BIGINT NOT NULL,
+    INDEX (restaurant_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
   `CREATE TABLE IF NOT EXISTS menu_overrides (
     restaurant_id VARCHAR(40) NOT NULL,
     item_id VARCHAR(60) NOT NULL,
@@ -119,6 +144,17 @@ const SCHEMA = [
     visible_app TINYINT(1) NULL,
     PRIMARY KEY (restaurant_id, item_id)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+];
+
+// Kolòn ki ajoute apre premye vèsyon an (MariaDB: ADD COLUMN IF NOT EXISTS).
+const MIGRATIONS = [
+  'ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS commission_pct DECIMAL(5,2) NOT NULL DEFAULT 0',
+  'ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS fees JSON NULL',
+  'ALTER TABLE orders ADD COLUMN IF NOT EXISTS commission_pct DECIMAL(5,2) NOT NULL DEFAULT 0',
+  'ALTER TABLE orders ADD COLUMN IF NOT EXISTS commission_amount INT NOT NULL DEFAULT 0',
+  'ALTER TABLE orders ADD COLUMN IF NOT EXISTS fee_pct DECIMAL(5,2) NOT NULL DEFAULT 0',
+  'ALTER TABLE orders ADD COLUMN IF NOT EXISTS fee_amount INT NOT NULL DEFAULT 0',
+  'ALTER TABLE orders ADD COLUMN IF NOT EXISTS net_amount INT NOT NULL DEFAULT 0',
 ];
 
 export async function connect(cfg) {
@@ -132,6 +168,7 @@ export async function connect(cfg) {
     charset: 'utf8mb4',
   });
   for (const sql of SCHEMA) await pool.query(sql);
+  for (const sql of MIGRATIONS) await pool.query(sql);
   await seedAdmin(cfg);
 }
 

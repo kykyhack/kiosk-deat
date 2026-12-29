@@ -6,6 +6,7 @@ import { rateLimit } from 'express-rate-limit';
 import { q, one, id, pool, setup } from './db.js';
 import { sign, need, readCustomer } from './auth.js';
 import { sendSms } from './sms.js';
+import { menuVersion } from './menu.js';
 
 const digits = (s) => String(s ?? '').replace(/\D/g, '');
 const now = () => Date.now();
@@ -18,7 +19,18 @@ const bool = (v) => (v === null || v === undefined ? null : v ? 1 : 0);
 const limiter = (max, minutes = 15) => rateLimit({ windowMs: minutes * 60000, max, standardHeaders: true, legacyHeaders: false, message: { error: 'Twòp esè. Tann kèk minit.' } });
 
 // ── Fòma done pou kliyan API a ─────────────────────────
-const fmtRestaurant = (r) => r && ({ id: r.id, name: r.name, zone: r.zone, phone: r.phone, active: !!r.active, createdAt: Number(r.created_at) });
+const parseJson = (v, d) => { if (v == null) return d; if (typeof v !== 'string') return v; try { return JSON.parse(v); } catch { return d; } };
+const fmtRestaurant = (r) => r && ({ id: r.id, name: r.name, zone: r.zone, phone: r.phone, active: !!r.active, createdAt: Number(r.created_at), commissionPct: Number(r.commission_pct || 0), fees: parseJson(r.fees, {}) });
+const METHODS = ['moncash', 'natcash', 'card', 'cash'];
+const pct = (v) => Math.max(0, Math.min(100, Math.round((Number(v) || 0) * 100) / 100));
+/** Komisyon D-eat + lòt komisyon (frè metòd peman an) sou yon kòmand. */
+function splitTotal(rest, total, method) {
+  const commissionPct = Number(rest?.commission_pct || 0);
+  const feePct = Number(parseJson(rest?.fees, {})[method] || 0);
+  const commission = Math.round(total * commissionPct / 100);
+  const fee = Math.round(total * feePct / 100);
+  return { commission_pct: commissionPct, commission_amount: commission, fee_pct: feePct, fee_amount: fee, net_amount: total - commission - fee };
+}
 const fmtKiosk = (k, withCode = false) => k && ({
   id: k.id, ref: k.ref, restaurantId: k.restaurant_id, label: k.label, place: k.place, status: k.status, paused: !!k.paused,
   version: k.version, lastSeen: k.last_seen ? Number(k.last_seen) : null, createdAt: Number(k.created_at), ...(withCode ? { code: k.code } : {}),
@@ -29,6 +41,7 @@ const fmtOrder = (o) => o && ({
   id: o.id, restaurantId: o.restaurant_id, kioskId: o.kiosk_id, number: o.number, status: o.status, type: o.type, table: o.table_label,
   customerName: o.customer_name, customerId: o.customer_id, items: typeof o.items === 'string' ? JSON.parse(o.items) : o.items,
   total: o.total, payment: { method: o.payment_method, mode: o.payment_mode }, paymentId: o.payment_id,
+  commissionPct: Number(o.commission_pct || 0), commission: o.commission_amount || 0, feePct: Number(o.fee_pct || 0), fee: o.fee_amount || 0, net: o.net_amount ?? o.total,
   createdAt: Number(o.created_at), updatedAt: Number(o.updated_at),
 });
 
@@ -145,7 +158,7 @@ export default function routes(cfg) {
     const k = await one('SELECT * FROM kiosks WHERE id = ?', [req.kiosk.id]);
     const rest = await one('SELECT * FROM restaurants WHERE id = ?', [k.restaurant_id]);
     const overrides = await q('SELECT * FROM menu_overrides WHERE restaurant_id = ?', [k.restaurant_id]);
-    res.json({ kiosk: fmtKiosk(k), restaurant: fmtRestaurant(rest), overrides: overridesMap(overrides) });
+    res.json({ kiosk: fmtKiosk(k), restaurant: fmtRestaurant(rest), overrides: overridesMap(overrides), menuVersion: await menuVersion(k.restaurant_id) });
   }));
 
   r.post('/kiosk/payments', need('kiosk'), wrap(async (req, res) => {
@@ -199,7 +212,7 @@ export default function routes(cfg) {
     try {
       await conn.beginTransaction();
       await conn.query('UPDATE restaurants SET order_seq = order_seq + 1 WHERE id = ?', [req.kiosk.restaurant_id]);
-      const [[rs]] = await conn.query('SELECT order_seq FROM restaurants WHERE id = ?', [req.kiosk.restaurant_id]);
+      const [[rs]] = await conn.query('SELECT order_seq, commission_pct, fees FROM restaurants WHERE id = ?', [req.kiosk.restaurant_id]);
       const number = `K-${String(rs.order_seq % 1000).padStart(3, '0')}`;
       order = {
         id: id('ord'), restaurant_id: req.kiosk.restaurant_id, kiosk_id: req.kiosk.id, number, status: cash ? 'unpaid' : 'new',
@@ -207,6 +220,7 @@ export default function routes(cfg) {
         customer_name: String(b.customerName || '').trim().toUpperCase().slice(0, 40) || 'KLIYAN', customer_id: customerId,
         items: JSON.stringify(items), total, payment_method: cash ? 'cash' : b.payment?.method, payment_mode: cash ? 'counter' : b.payment?.mode || 'qr',
         payment_id: cash ? null : b.paymentId, points_credited: 0, created_at: now(), updated_at: now(),
+        ...splitTotal(rs, total, cash ? 'cash' : b.payment?.method),
       };
       await conn.query('INSERT INTO orders SET ?', [order]);
       if (!cash) await conn.query('UPDATE payments SET order_id = ? WHERE id = ?', [order.id, b.paymentId]);
@@ -281,7 +295,8 @@ export default function routes(cfg) {
   admin.post('/restaurants', wrap(async (req, res) => {
     const name = String(req.body.name || '').trim();
     if (!name) return bad(res, 400, 'Non restoran an obligatwa.');
-    const row = { id: id('resto'), name, zone: String(req.body.zone || '').trim(), phone: digits(req.body.phone), active: 1, order_seq: 0, created_at: now() };
+    const row = { id: id('resto'), name, zone: String(req.body.zone || '').trim(), phone: digits(req.body.phone), active: 1, order_seq: 0, created_at: now(),
+      commission_pct: pct(req.body.commissionPct), fees: JSON.stringify(Object.fromEntries(METHODS.map((m) => [m, pct(req.body.fees?.[m])]))) };
     await q('INSERT INTO restaurants SET ?', [row]);
     res.json({ restaurant: fmtRestaurant(row) });
   }));
@@ -291,6 +306,8 @@ export default function routes(cfg) {
     if (b.zone !== undefined) set.zone = String(b.zone).trim();
     if (b.phone !== undefined) set.phone = digits(b.phone);
     if (b.active !== undefined) set.active = b.active ? 1 : 0;
+    if (b.commissionPct !== undefined) set.commission_pct = pct(b.commissionPct);
+    if (b.fees !== undefined) set.fees = JSON.stringify(Object.fromEntries(METHODS.map((m) => [m, pct(b.fees?.[m])])));
     if (Object.keys(set).length) await q('UPDATE restaurants SET ? WHERE id = ?', [set, req.params.id]);
     res.json({ restaurant: fmtRestaurant(await one('SELECT * FROM restaurants WHERE id = ?', [req.params.id])) });
   }));

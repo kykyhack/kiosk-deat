@@ -140,3 +140,61 @@ export const admin = {
   resetMerchantPin: LIVE ? async (mid) => (await call('super', 'POST', `/admin/merchants/${mid}/pin`, {})).pin : local(platform.resetMerchantPin),
   resetDemo: local(platform.resetDemo),
 };
+
+// ══ MENI (machann + super admin) ═════════════════════════
+// Demo: meni an sere nan localStorage pou chak restoran (kòmanse ak meni egzanp lan).
+import { sampleCategories, sampleItems } from '../data/sampleMenu.js';
+
+const MENU_KEY = 'deat-kiosk-menu-store-v1';
+const readStore = () => { try { return JSON.parse(localStorage.getItem(MENU_KEY) || '{}'); } catch { return {}; } };
+const writeStore = (s) => { try { localStorage.setItem(MENU_KEY, JSON.stringify(s)); } catch { /* */ } bus.touchMenu(); };
+const lid = (p) => `${p}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+function localMenu(rid) {
+  const s = readStore();
+  if (!s[rid]) {
+    const ov = bus.getMenuOverrides();
+    s[rid] = {
+      categories: sampleCategories.map((c, i) => ({ ...c, sort: i })),
+      items: sampleItems.map((i, n) => ({ ...i, ...(ov[i.id] || {}), options: i.options || [], sort: n })),
+    };
+    try { localStorage.setItem(MENU_KEY, JSON.stringify(s)); } catch { /* */ }
+  }
+  return s[rid];
+}
+function localEdit(rid, fn) { const s = readStore(); s[rid] = s[rid] || localMenu(rid); const r = fn(s[rid]); writeStore(s); return r; }
+
+export function localKioskMenu(rid) {
+  const m = localMenu(rid);
+  return { categories: m.categories, items: m.items.filter((i) => i.visibleKiosk !== false) };
+}
+
+/** role: 'merchant' oswa 'super' (super admin chwazi restoran an). */
+export function menuApi(role, rid) {
+  const qs = role === 'super' ? `?restaurantId=${encodeURIComponent(rid)}` : '';
+  const body = (b) => (role === 'super' ? { ...b, restaurantId: rid } : b);
+  if (!LIVE) {
+    return {
+      load: async () => JSON.parse(JSON.stringify(localMenu(rid))),
+      addCategory: async (name) => localEdit(rid, (m) => { const c = { id: lid('cat'), name, sort: m.categories.length }; m.categories.push(c); return c; }),
+      updateCategory: async (cid, patch) => localEdit(rid, (m) => { Object.assign(m.categories.find((c) => c.id === cid) || {}, patch); }),
+      removeCategory: async (cid) => localEdit(rid, (m) => {
+        if (m.items.some((i) => i.categoryId === cid)) throw new ApiError('Kategori sa a gen pwodui ladan l. Deplase oswa efase yo anvan.', 409);
+        m.categories = m.categories.filter((c) => c.id !== cid);
+      }),
+      addItem: async (b) => localEdit(rid, (m) => { const it = { id: lid('item'), available: true, visibleKiosk: true, visibleApp: true, options: [], description: '', ...b }; m.items.push(it); return it; }),
+      updateItem: async (iid, patch) => localEdit(rid, (m) => { Object.assign(m.items.find((i) => i.id === iid) || {}, patch); }),
+      removeItem: async (iid) => localEdit(rid, (m) => { m.items = m.items.filter((i) => i.id !== iid); }),
+      upload: async (dataUrl) => dataUrl,
+    };
+  }
+  return {
+    load: () => call(role, 'GET', `/menu${qs}`),
+    addCategory: async (name) => (await call(role, 'POST', `/menu/categories${qs}`, body({ name }))).category,
+    updateCategory: (cid, patch) => call(role, 'PATCH', `/menu/categories/${cid}${qs}`, body(patch)),
+    removeCategory: (cid) => call(role, 'DELETE', `/menu/categories/${cid}${qs}`),
+    addItem: async (b) => (await call(role, 'POST', `/menu/items${qs}`, body(b))).item,
+    updateItem: (iid, patch) => call(role, 'PATCH', `/menu/items/${iid}${qs}`, body(patch)),
+    removeItem: (iid) => call(role, 'DELETE', `/menu/items/${iid}${qs}`),
+    upload: async (dataUrl) => (await call(role, 'POST', `/menu/upload${qs}`, body({ dataUrl }))).url,
+  };
+}

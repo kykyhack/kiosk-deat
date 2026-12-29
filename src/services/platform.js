@@ -32,8 +32,8 @@ function seed() {
   const now = Date.now();
   return {
     restaurants: [
-      { id: 'resto-demo', name: 'Restoran Lakay', zone: 'Pétion-Ville', phone: '37000000', active: true, createdAt: now - 864e5 * 40 },
-      { id: 'resto-cap', name: 'Bon Gou Okap', zone: 'Cap-Haïtien', phone: '38000000', active: true, createdAt: now - 864e5 * 12 },
+      { id: 'resto-demo', name: 'Restoran Lakay', zone: 'Pétion-Ville', phone: '37000000', active: true, commissionPct: 10, fees: { moncash: 1, natcash: 1, card: 3, cash: 0 }, createdAt: now - 864e5 * 40 },
+      { id: 'resto-cap', name: 'Bon Gou Okap', zone: 'Cap-Haïtien', phone: '38000000', active: true, commissionPct: 12, fees: { moncash: 1, natcash: 1, card: 3, cash: 0 }, createdAt: now - 864e5 * 12 },
     ],
     kiosks: [
       { id: 'kiosk-1', ref: 'DE-KS-001', restaurantId: 'resto-demo', label: 'Kiosk 01', place: 'Antre prensipal', code: DEMO.kioskCode, status: 'active', version: '1.0.4', lastSeen: now, createdAt: now - 864e5 * 40 },
@@ -76,8 +76,8 @@ export function resetDemo() { save(seed()); }
 
 // ── Restoran ─────────────────────────
 export const restaurantById = (id) => getState().restaurants.find((r) => r.id === id) || null;
-export function addRestaurant({ name, zone, phone }) {
-  return mutate((s) => { const r = { id: uid('resto'), name: name.trim(), zone: zone.trim(), phone: digits(phone), active: true, createdAt: Date.now() }; s.restaurants.push(r); return r; });
+export function addRestaurant({ name, zone, phone, commissionPct = 0, fees = {} }) {
+  return mutate((s) => { const r = { id: uid('resto'), name: name.trim(), zone: zone.trim(), phone: digits(phone), active: true, commissionPct: Number(commissionPct) || 0, fees, createdAt: Date.now() }; s.restaurants.push(r); return r; });
 }
 export function updateRestaurant(id, patch) { mutate((s) => { const r = s.restaurants.find((x) => x.id === id); if (r) Object.assign(r, patch); }); }
 

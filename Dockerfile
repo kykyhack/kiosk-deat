@@ -18,7 +18,8 @@ COPY server/package.json server/package-lock.json ./
 RUN npm ci --omit=dev
 COPY server/src ./src
 COPY --from=web /build/sites ./sites
-ENV STATIC_ROOT=/app/sites PORT=3000
+RUN mkdir -p /app/uploads && chown node:node /app/uploads
+ENV STATIC_ROOT=/app/sites PORT=3000 UPLOAD_DIR=/app/uploads
 EXPOSE 3000
 USER node
 CMD ["node", "src/index.js"]

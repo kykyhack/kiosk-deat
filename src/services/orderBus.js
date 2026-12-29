@@ -92,3 +92,8 @@ export function subscribe(handler) {
 export function peekOrderNumber() {
   return `K-${String(read(COUNTER_KEY, 45) + 1).padStart(3, '0')}`;
 }
+
+/** Di kiosk yo meni an chanje (demo). */
+export function touchMenu() {
+  notify('menu');
+}

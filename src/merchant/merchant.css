@@ -314,3 +314,4 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .auth-side h1 em { color: var(--orange); }
 .m-head h1, .auth-side h1, .auth-main h2 { font-weight: 700; letter-spacing: -0.03em; }
 .m-side-out { border: 0; background: none; padding: 0; } .sa-actions { flex-wrap: wrap; }
+.m-neg { color: #C0281C; } .m-pos { color: var(--green); }

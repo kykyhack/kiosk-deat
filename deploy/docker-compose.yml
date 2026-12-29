@@ -18,6 +18,8 @@ services:
     depends_on:
       kiosk-db:
         condition: service_healthy
+    volumes:
+      - kiosk-uploads:/app/uploads
     networks: [internal, coolify]
     labels:
       traefik.enable: "true"
@@ -74,3 +76,4 @@ networks:
     external: true
 volumes:
   kiosk-db: {}
+  kiosk-uploads: {}

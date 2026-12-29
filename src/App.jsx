@@ -34,7 +34,7 @@ export default function App() {
     return () => { clearInterval(id); off(); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (LIVE && binding) setPausedState(!!binding.kiosk.paused); }, [binding?.kiosk?.paused]); // eslint-disable-line react-hooks/exhaustive-deps
-  const overridesKey = LIVE ? JSON.stringify(binding?.overrides || {}) : '';
+  const overridesKey = LIVE ? binding?.menuVersion || '' : '';
   useEffect(() => { if (LIVE && binding) connector.getMenu().then(setMenu); }, [overridesKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Machann nan ka mete kiosk la an poz depi tablo li (demo: menm navigatè).

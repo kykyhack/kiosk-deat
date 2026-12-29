@@ -4,6 +4,7 @@ import MerchantApp from './MerchantApp.jsx';
 import { startKioskMode } from '../kioskMode.js';
 import '@fontsource-variable/outfit';
 import './merchant.css';
+import '../menu/menu-editor.css';
 
 startKioskMode();
 

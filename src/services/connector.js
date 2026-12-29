@@ -11,7 +11,7 @@
 import { sampleRestaurant, sampleCategories, sampleItems } from '../data/sampleMenu.js';
 import { nextOrderNumber, publishOrder, getMenuOverrides } from './orderBus.js';
 import { getBinding, creditCustomer } from './platform.js';
-import { LIVE, call, kiosk as kioskApi, merchant as merchantApi } from './backend.js';
+import { LIVE, call, kiosk as kioskApi, merchant as merchantApi, localKioskMenu } from './backend.js';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -48,13 +48,14 @@ export async function getRestaurant() {
 
 /** Meni an: kategori + plat ki vizib sou kiosk la. */
 export async function getMenu() {
-  // TODO D-eat: menm meni ak app la, filtre ak visibleKiosk. Koute chanjman an tan reyèl si posib.
-  const ov = LIVE ? (await kioskApi.binding())?.overrides || {} : undefined;
-  if (!LIVE) await wait(200);
-  return {
-    categories: sampleCategories,
-    items: applyOverrides(sampleItems, ov).filter((i) => i.visibleKiosk),
-  };
+  // Meni restoran an (machann nan oswa Super Admin nan jere l). Kiosk la montre sèlman plat ki vizib sou kiosk.
+  if (LIVE) {
+    const m = await call('kiosk', 'GET', '/kiosk/menu');
+    return { categories: m.categories, items: m.items.map((i) => ({ ...i, options: i.options || [] })) };
+  }
+  await wait(150);
+  const b = getBinding();
+  return localKioskMenu(b?.restaurant?.id || 'resto-demo');
 }
 
 /**

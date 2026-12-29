@@ -4,6 +4,8 @@ import { LIVE, admin as api } from '../services/backend.js';
 import * as bus from '../services/orderBus.js';
 import { formatHTG } from '../i18n.js';
 import logo from '../assets/logo-deat.png';
+import MenuEditor from '../menu/MenuEditor.jsx';
+import { splitOrder, sumOrders } from '../services/commission.js';
 
 // ── Ikòn ─────────────────────────────────────────────
 const sv = { fill: 'none', stroke: 'currentColor', strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true };
@@ -28,6 +30,7 @@ const IcLayers = (p) => <I {...p}><path d="M12 3l9 5-9 5-9-5z" /><path d="M3 13l
 const IcSync = (p) => <I {...p}><path d="M20 12a8 8 0 0 1-14 5.3M4 12a8 8 0 0 1 14-5.3" /><path d="M18 3v4h-4M6 21v-4h4" /></I>;
 const IcKey = (p) => <I {...p}><circle cx="8" cy="15" r="4" /><path d="M11 12l9-9M16 7l3 3" /></I>;
 const IcOut = (p) => <I {...p}><path d="M15 4h4v16h-4" /><path d="M10 8l-4 4 4 4M6 12h10" /></I>;
+const IcMenu = (p) => <I {...p}><path d="M4 5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2z" /><path d="M8 7h6M8 11h6M8 15h4" /></I>;
 const IcX = (p) => <I {...p}><path d="M6 6l12 12M18 6L6 18" /></I>;
 
 const NAV = [
@@ -35,12 +38,13 @@ const NAV = [
   { id: 'orders', label: 'Kòmann yo', Icon: IcBag },
   { id: 'restaurants', label: 'Restoran', Icon: IcStore },
   { id: 'kiosks', label: 'Kiosk', Icon: IcKiosk },
+  { id: 'menu', label: 'Meni / Store', Icon: IcMenu },
   { id: 'merchants', label: 'Machann', Icon: IcUsers },
   { id: 'customers', label: 'Kliyan', Icon: IcUser },
   { id: 'sales', label: 'Lavant', Icon: IcChart },
   { id: 'settings', label: 'Paramèt', Icon: IcGear },
 ];
-const TITLES = { dashboard: 'Tablo jeneral', orders: 'Kòmann yo', restaurants: 'Restoran', kiosks: 'Jesyon kiosk', merchants: 'Kont machann', customers: 'Kont kliyan', sales: 'Lavant', settings: 'Paramèt' };
+const TITLES = { dashboard: 'Tablo jeneral', orders: 'Kòmann yo', restaurants: 'Restoran', menu: 'Meni restoran', kiosks: 'Jesyon kiosk', merchants: 'Kont machann', customers: 'Kont kliyan', sales: 'Lavant', settings: 'Paramèt' };
 const fmtPhone = (p) => (p ? `+509 ${p.replace(/(\d{4})(?=\d)/, '$1 ')}` : '—');
 const fmtNum = (n) => Math.round(n).toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ');
 
@@ -108,6 +112,7 @@ function Console({ onLogout }) {
     const id = setInterval(refresh, LIVE ? 10000 : 30000);
     return () => { offA(); offB(); clearInterval(id); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { refresh(); }, [page]); // eslint-disable-line react-hooks/exhaustive-deps
   const say = (t) => { setToast(t); clearTimeout(say.t); say.t = setTimeout(() => setToast(null), 2800); };
 
   if (!data) return <div className="sa"><p className="sa-empty" style={{ margin: 'auto' }}>Chajman…</p></div>;
@@ -116,7 +121,8 @@ function Console({ onLogout }) {
   const startOfDay = new Date(new Date().setHours(0, 0, 0, 0)).getTime();
   const ordersToday = orders.filter((o) => o.createdAt >= startOfDay && inResto(o.restaurantId || 'resto-demo'));
 
-  const ctx = { data, orders, ordersToday, resto, inResto, refresh, say, setModal, setPage };
+  const openMenu = (rid) => { setResto(rid); setPage('menu'); };
+  const ctx = { data, orders, ordersToday, resto, inResto, refresh, say, setModal, setPage, openMenu };
 
   return (
     <div className="sa">
@@ -166,6 +172,10 @@ function Console({ onLogout }) {
         {page === 'customers' && <CustomersPage {...ctx} />}
         {(page === 'orders' || page === 'sales') && <OrdersPage {...ctx} />}
         {page === 'settings' && <SettingsPage {...ctx} />}
+        {page === 'menu' && (() => {
+          const r = data.restaurants.find((x) => x.id === resto) || data.restaurants[0];
+          return r ? <MenuEditor key={r.id} role="super" restaurantId={r.id} restaurantName={r.name} /> : <p className="sa-empty">Kreye yon restoran anvan.</p>;
+        })()}
       </main>
 
       {modal && <Modal modal={modal} {...ctx} close={() => setModal(null)} />}
@@ -324,31 +334,49 @@ function Table({ head, rows, empty }) {
 function DashboardPage({ data, ordersToday, inResto, setPage }) {
   const kiosks = data.kiosks.filter((k) => inResto(k.restaurantId));
   const online = kiosks.filter((k) => kioskState(k).id === 'online').length;
-  const sales = ordersToday.filter((o) => o.status !== 'unpaid').reduce((s, o) => s + o.total, 0);
+  const restOf = (o) => data.restaurants.find((r) => r.id === (o.restaurantId || 'resto-demo'));
+  const paid = ordersToday.filter((o) => o.status !== 'unpaid' && o.status !== 'cancelled');
+  const t = sumOrders(paid, restOf);
+  const perResto = data.restaurants.filter((r) => inResto(r.id)).map((r) => ({ r, s: sumOrders(paid.filter((o) => (o.restaurantId || 'resto-demo') === r.id), restOf) }));
   return (
     <>
       <Stats items={[
-        { label: 'Restoran', value: String(data.restaurants.filter((r) => inResto(r.id)).length).padStart(2, '0') },
-        { label: 'Kiosk online', value: `${online}/${kiosks.length}`, dot: 'on' },
-        { label: 'Kòmann jodi a', value: fmtNum(ordersToday.length) },
-        { label: 'Lavant jodi a (HTG)', value: fmtNum(sales) },
+        { label: 'Lavant jodi a (HTG)', value: fmtNum(t.total) },
+        { label: 'Komisyon D-eat (HTG)', value: fmtNum(t.commission), dot: 'on' },
+        { label: 'Lòt komisyon (HTG)', value: fmtNum(t.fee) },
+        { label: 'Net pou restoran yo (HTG)', value: fmtNum(t.net) },
       ]} />
       <div className="sa-grid3">
-        <button type="button" className="sa-card sa-tile" onClick={() => setPage('kiosks')}><IcKiosk size={26} /><strong>{kiosks.length} kiosk</strong><span>{kiosks.filter((k) => k.status === 'pending').length} ap tann koneksyon</span></button>
-        <button type="button" className="sa-card sa-tile" onClick={() => setPage('merchants')}><IcUsers size={26} /><strong>{data.merchants.filter((m) => inResto(m.restaurantId)).length} machann</strong><span>{data.merchants.filter((m) => !m.active).length} dezaktive</span></button>
+        <button type="button" className="sa-card sa-tile" onClick={() => setPage('kiosks')}><IcKiosk size={26} /><strong>{online}/{kiosks.length} kiosk online</strong><span>{kiosks.filter((k) => k.status === 'pending').length} ap tann koneksyon</span></button>
+        <button type="button" className="sa-card sa-tile" onClick={() => setPage('orders')}><IcBag size={26} /><strong>{t.count} kòmann peye jodi a</strong><span>{ordersToday.length - paid.length} ap tann kach</span></button>
         <button type="button" className="sa-card sa-tile" onClick={() => setPage('customers')}><IcUser size={26} /><strong>{data.customers.length} kliyan</strong><span>{fmtNum(data.customers.reduce((s, c) => s + c.points, 0))} pwen an sikilasyon</span></button>
       </div>
-      <OrdersPage ordersToday={ordersToday} data={data} compact />
+      <Table
+        head={[{ label: 'Restoran' }, { label: 'Komisyon' }, { label: 'Kòmann', num: true }, { label: 'Lavant', num: true }, { label: 'Komisyon D-eat', num: true }, { label: 'Lòt komisyon', num: true }, { label: 'Net restoran', num: true }]}
+        empty="Pa gen restoran."
+        rows={perResto.map(({ r, s }) => (
+          <tr key={r.id}>
+            <td><strong>{r.name}</strong></td>
+            <td>{Number(r.commissionPct || 0)}%</td>
+            <td className="num">{s.count}</td>
+            <td className="num">{formatHTG(s.total)}</td>
+            <td className="num sa-com"><strong>{formatHTG(s.commission)}</strong></td>
+            <td className="num">{formatHTG(s.fee)}</td>
+            <td className="num">{formatHTG(s.net)}</td>
+          </tr>
+        ))}
+      />
     </>
   );
 }
 
 function OrdersPage({ ordersToday, data, compact }) {
+  const restOf = (o) => data.restaurants.find((r) => r.id === (o.restaurantId || 'resto-demo'));
   const list = [...ordersToday].sort((a, b) => b.createdAt - a.createdAt).slice(0, compact ? 6 : 200);
   const label = { unpaid: 'Ap tann kach', new: 'Nouvo', preparing: 'Nan kizin', ready: 'Pare', done: 'Remèt' };
   return (
     <Table
-      head={[{ label: 'Kòmann' }, { label: 'Lè' }, { label: 'Restoran' }, { label: 'Kiosk' }, { label: 'Kliyan' }, { label: 'Peman' }, { label: 'Estati' }, { label: 'Total', num: true }]}
+      head={[{ label: 'Kòmann' }, { label: 'Lè' }, { label: 'Restoran' }, { label: 'Kiosk' }, { label: 'Kliyan' }, { label: 'Peman' }, { label: 'Estati' }, { label: 'Total', num: true }, { label: 'Komisyon D-eat', num: true }, { label: 'Lòt komisyon', num: true }]}
       empty="Pa gen kòmann jodi a."
       rows={list.map((o) => {
         const d = new Date(o.createdAt);
@@ -363,6 +391,8 @@ function OrdersPage({ ordersToday, data, compact }) {
             <td>{{ moncash: 'MonCash', natcash: 'NatCash', card: 'Kat', cash: 'Kach' }[o.payment?.method]}</td>
             <td><span className={`sa-chip s-${o.status}`}>{label[o.status]}</span></td>
             <td className="num"><strong>{formatHTG(o.total)}</strong></td>
+            <td className="num sa-com">{formatHTG(splitOrder(o, restOf(o)).commission)}</td>
+            <td className="num">{formatHTG(splitOrder(o, restOf(o)).fee)}</td>
           </tr>
         );
       })}
@@ -370,21 +400,23 @@ function OrdersPage({ ordersToday, data, compact }) {
   );
 }
 
-function RestaurantsPage({ data, inResto, refresh, say, setModal }) {
+function RestaurantsPage({ data, inResto, refresh, say, setModal, openMenu }) {
   return (
     <Table
-      head={[{ label: 'Restoran' }, { label: 'Zòn' }, { label: 'Telefòn' }, { label: 'Kiosk', num: true }, { label: 'Machann', num: true }, { label: 'Estati' }, { label: '' }]}
+      head={[{ label: 'Restoran' }, { label: 'Zòn' }, { label: 'Telefòn' }, { label: 'Komisyon D-eat', num: true }, { label: 'Kiosk', num: true }, { label: 'Machann', num: true }, { label: 'Estati' }, { label: '' }]}
       empty="Pa gen restoran."
       rows={data.restaurants.filter((r) => inResto(r.id)).map((r) => (
         <tr key={r.id}>
           <td><strong>{r.name}</strong></td>
           <td>{r.zone}</td>
           <td>{fmtPhone(r.phone)}</td>
+          <td className="num"><strong>{Number(r.commissionPct || 0)}%</strong></td>
           <td className="num">{data.kiosks.filter((k) => k.restaurantId === r.id).length}</td>
           <td className="num">{data.merchants.filter((m) => m.restaurantId === r.id).length}</td>
           <td><span className={`sa-chip ${r.active ? 's-ok' : 's-off'}`}>{r.active ? 'Aktif' : 'Sispann'}</span></td>
           <td className="sa-td-actions">
-            <button type="button" onClick={() => setModal({ type: 'restaurant', restaurant: r })}>Modifye</button>
+            <button type="button" onClick={() => openMenu(r.id)}>Meni</button>
+            <button type="button" onClick={() => setModal({ type: 'restaurant', restaurant: r })}>Paramèt</button>
             <button type="button" onClick={async () => { await api.updateRestaurant(r.id, { active: !r.active }); refresh(); say(r.active ? `${r.name} sispann.` : `${r.name} aktive.`); }}>{r.active ? 'Sispann' : 'Aktive'}</button>
           </td>
         </tr>
@@ -491,7 +523,7 @@ function Modal({ modal, data, close, refresh, say }) {
   const editing = modal.kiosk && modal.type === 'kiosk' ? modal.kiosk : null;
   const [form, setForm] = useState(() => {
     if (modal.type === 'kiosk') return { restaurantId: editing?.restaurantId || data.restaurants[0]?.id, label: editing?.label || `Kiosk ${String(data.kiosks.length + 1).padStart(2, '0')}`, place: editing?.place || '' };
-    if (modal.type === 'restaurant') return { name: modal.restaurant?.name || '', zone: modal.restaurant?.zone || '', phone: modal.restaurant?.phone || '' };
+    if (modal.type === 'restaurant') { const r = modal.restaurant || {}; const fe = r.fees || {}; return { name: r.name || '', zone: r.zone || '', phone: r.phone || '', commissionPct: String(r.commissionPct ?? ''), moncash: String(fe.moncash ?? ''), natcash: String(fe.natcash ?? ''), card: String(fe.card ?? ''), cash: String(fe.cash ?? '') }; }
     if (modal.type === 'merchant') return { restaurantId: data.restaurants[0]?.id, name: '', phone: '', role: 'owner' };
     return {};
   });
@@ -549,9 +581,21 @@ function Modal({ modal, data, close, refresh, say }) {
           <label className="sa-field"><span>Zòn</span><input value={form.zone} onChange={set('zone')} placeholder="Pétion-Ville" /></label>
           <label className="sa-field"><span>Telefòn</span><input value={form.phone} onChange={set('phone')} placeholder="3700 0000" inputMode="tel" /></label>
         </div>
+        <div className="sa-fee-box">
+          <label className="sa-field big"><span>Komisyon D-eat (%)</span><input value={form.commissionPct} onChange={set('commissionPct')} placeholder="10" inputMode="decimal" /></label>
+          <div className="sa-fee-grid">
+            <span className="sa-fee-title">Lòt komisyon: frè sou chak metòd peman (%)</span>
+            {[['moncash', 'MonCash'], ['natcash', 'NatCash'], ['card', 'Kat'], ['cash', 'Kach']].map(([k, l]) => (
+              <label key={k} className="sa-field"><span>{l}</span><input value={form[k]} onChange={set(k)} placeholder="0" inputMode="decimal" /></label>
+            ))}
+          </div>
+          <p className="sa-fee-hint">Egzanp: yon kòmand 1 000 HTG ak {Number(form.commissionPct) || 0}% komisyon → D-eat jwenn {fmtNum(1000 * (Number(form.commissionPct) || 0) / 100)} HTG.</p>
+        </div>
         <button type="button" className="sa-primary wide" disabled={!ok} onClick={async () => {
-          if (modal.restaurant) await api.updateRestaurant(modal.restaurant.id, { name: form.name.trim(), zone: form.zone.trim(), phone: form.phone.replace(/\D/g, '') });
-          else await api.addRestaurant(form);
+          const num = (v) => Math.max(0, Math.min(100, Number(String(v).replace(',', '.')) || 0));
+          const payload = { name: form.name.trim(), zone: form.zone.trim(), phone: form.phone.replace(/\D/g, ''), commissionPct: num(form.commissionPct), fees: { moncash: num(form.moncash), natcash: num(form.natcash), card: num(form.card), cash: num(form.cash) } };
+          if (modal.restaurant) await api.updateRestaurant(modal.restaurant.id, payload);
+          else await api.addRestaurant(payload);
           refresh(); close(); say('Restoran an anrejistre.');
         }}>Anrejistre</button>
       </ModalShell>

@@ -6,6 +6,8 @@ import * as platform from '../services/platform.js';
 import { LIVE, merchant as merchantApi } from '../services/backend.js';
 import { makeDemoOrders } from './demoOrders.js';
 import logo from '../assets/logo-deat.png';
+import MenuEditor from '../menu/MenuEditor.jsx';
+import { splitOrder, sumOrders } from '../services/commission.js';
 import { IconBag, IconUtensils, IconClock, IconCheck, IconPin } from '../components/Icons.jsx';
 
 // ── Ikòn tablo a ───────────────────────────────────────────
@@ -230,8 +232,8 @@ function MerchantBoard({ session, onLogout }) {
           </>
         )}
 
-        {page === 'menu' && <MenuPage />}
-        {page === 'sales' && <SalesPage orders={paidToday} unpaid={todays.length - paidToday.length} />}
+        {page === 'menu' && <MenuEditor role="merchant" restaurantId={session.restaurant.id} />}
+        {page === 'sales' && <SalesPage orders={paidToday} unpaid={todays.length - paidToday.length} restaurant={session.restaurant} />}
         {page === 'kiosk' && <KioskPage paused={paused} onToggle={togglePause} onReset={resetDemo} restaurant={restaurant} kiosks={session.kiosks || []} />}
 
       </main>
@@ -338,8 +340,9 @@ function MenuPage() {
   );
 }
 
-function SalesPage({ orders, unpaid }) {
+function SalesPage({ orders, unpaid, restaurant }) {
   const total = orders.reduce((s, o) => s + o.total, 0);
+  const sum = sumOrders(orders, () => restaurant);
   const byMethod = ['moncash', 'natcash', 'card', 'cash'].map((m) => {
     const list = orders.filter((o) => o.payment?.method === m);
     return { m, n: list.length, sum: list.reduce((s, o) => s + o.total, 0) };
@@ -349,9 +352,12 @@ function SalesPage({ orders, unpaid }) {
   return (
     <section className="m-panel m-sales">
       <div className="m-sales-row">
-        <div className="m-kpi"><span>Total jodi a</span><strong>{formatHTG(total)}</strong></div>
-        <div className="m-kpi"><span>Kòmann</span><strong>{orders.length}</strong></div>
-        <div className="m-kpi"><span>Mwayèn pa kòmann</span><strong>{formatHTG(avg)}</strong></div>
+        <div className="m-kpi"><span>Lavant brit jodi a</span><strong>{formatHTG(total)}</strong></div>
+        <div className="m-kpi"><span>Komisyon D-eat ({Number(restaurant?.commissionPct || 0)}%)</span><strong className="m-neg">− {formatHTG(sum.commission)}</strong></div>
+        <div className="m-kpi"><span>Lòt komisyon (frè peman)</span><strong className="m-neg">− {formatHTG(sum.fee)}</strong></div>
+        <div className="m-kpi"><span>Net pou restoran an</span><strong className="m-pos">{formatHTG(sum.net)}</strong></div>
+        <div className="m-kpi small"><span>Kòmann</span><strong>{orders.length}</strong></div>
+        <div className="m-kpi small"><span>Mwayèn pa kòmann</span><strong>{formatHTG(avg)}</strong></div>
         {unpaid > 0 && <div className="m-kpi small warn"><span>Ap tann kach</span><strong>{unpaid}</strong></div>}
         {byMethod.map((b) => (
           <div className="m-kpi small" key={b.m}><span>{METHOD[b.m]} · {b.n}</span><strong>{formatHTG(b.sum)}</strong></div>
@@ -359,7 +365,7 @@ function SalesPage({ orders, unpaid }) {
       </div>
       <div className="m-table-wrap">
         <table className="m-table">
-          <thead><tr><th>Kòmann</th><th>Lè</th><th>Kliyan</th><th>Tip</th><th>Peman</th><th>Estati</th><th className="num">Total</th></tr></thead>
+          <thead><tr><th>Kòmann</th><th>Lè</th><th>Kliyan</th><th>Tip</th><th>Peman</th><th>Estati</th><th className="num">Total</th><th className="num">Komisyon</th><th className="num">Net</th></tr></thead>
           <tbody>
             {recent.map((o) => {
               const d = new Date(o.createdAt);
@@ -372,6 +378,8 @@ function SalesPage({ orders, unpaid }) {
                   <td>{METHOD[o.payment?.method]}</td>
                   <td><span className={`m-pill s-${o.status}`}>{{ new: 'Nouvo', preparing: 'Nan kizin', ready: 'Pare', done: 'Remèt' }[o.status]}</span></td>
                   <td className="num"><strong>{formatHTG(o.total)}</strong></td>
+                  <td className="num m-neg">{formatHTG(splitOrder(o, restaurant).commission + splitOrder(o, restaurant).fee)}</td>
+                  <td className="num">{formatHTG(splitOrder(o, restaurant).net)}</td>
                 </tr>
               );
             })}
