@@ -22,6 +22,41 @@ services:
     labels:
       traefik.enable: "true"
       traefik.docker.network: coolify
+      traefik.http.services.deatkiosk.loadbalancer.server.port: "3000"
+      traefik.http.middlewares.deatkiosk-redir.redirectscheme.scheme: https
+      traefik.http.routers.deatkiosk-k-http.entrypoints: http
+      traefik.http.routers.deatkiosk-k-http.rule: Host(`kiosk.deatsfood.com`)
+      traefik.http.routers.deatkiosk-k-http.middlewares: deatkiosk-redir
+      traefik.http.routers.deatkiosk-k-http.service: deatkiosk
+      traefik.http.routers.deatkiosk-k.entrypoints: https
+      traefik.http.routers.deatkiosk-k.rule: Host(`kiosk.deatsfood.com`)
+      traefik.http.routers.deatkiosk-k.tls: "true"
+      traefik.http.routers.deatkiosk-k.tls.certresolver: letsencrypt
+      traefik.http.routers.deatkiosk-k.service: deatkiosk
+      traefik.http.routers.deatkiosk-a-http.entrypoints: http
+      traefik.http.routers.deatkiosk-a-http.rule: Host(`admkiosk.deatsfood.com`)
+      traefik.http.routers.deatkiosk-a-http.middlewares: deatkiosk-redir
+      traefik.http.routers.deatkiosk-a-http.service: deatkiosk
+      traefik.http.routers.deatkiosk-a.entrypoints: https
+      traefik.http.routers.deatkiosk-a.rule: Host(`admkiosk.deatsfood.com`)
+      traefik.http.routers.deatkiosk-a.tls: "true"
+      traefik.http.routers.deatkiosk-a.tls.certresolver: letsencrypt
+      traefik.http.routers.deatkiosk-a.service: deatkiosk
+      traefik.http.routers.deatkiosk-m-http.entrypoints: http
+      traefik.http.routers.deatkiosk-m-http.rule: Host(`kiosmerchant.deatsfood.com`)
+      traefik.http.routers.deatkiosk-m-http.middlewares: deatkiosk-redir
+      traefik.http.routers.deatkiosk-m-http.service: deatkiosk
+      traefik.http.routers.deatkiosk-m.entrypoints: https
+      traefik.http.routers.deatkiosk-m.rule: Host(`kiosmerchant.deatsfood.com`)
+      traefik.http.routers.deatkiosk-m.tls: "true"
+      traefik.http.routers.deatkiosk-m.tls.certresolver: letsencrypt
+      traefik.http.routers.deatkiosk-m.service: deatkiosk
+  kiosk-db:
+        condition: service_healthy
+    networks: [internal, coolify]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: coolify
       traefik.http.middlewares.deatkiosk-redir.redirectscheme.scheme: https
       traefik.http.routers.deatkiosk-http.entrypoints: http
       traefik.http.routers.deatkiosk-http.middlewares: deatkiosk-redir
