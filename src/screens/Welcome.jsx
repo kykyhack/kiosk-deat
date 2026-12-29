@@ -26,6 +26,7 @@ export default function Welcome({ restaurant }) {
         <div className="hero-clip">
           <img className="hero-photo" src={restaurant?.coverUrl || heroDefault} alt="" />
           <div className="hero-shade" aria-hidden="true" />
+          <div className="hero-gloss" aria-hidden="true" />
         </div>
         <svg className="hero-edge" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
           <path d={EDGE} />
