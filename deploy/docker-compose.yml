@@ -52,21 +52,6 @@ services:
       traefik.http.routers.deatkiosk-m.tls.certresolver: letsencrypt
       traefik.http.routers.deatkiosk-m.service: deatkiosk
   kiosk-db:
-        condition: service_healthy
-    networks: [internal, coolify]
-    labels:
-      traefik.enable: "true"
-      traefik.docker.network: coolify
-      traefik.http.middlewares.deatkiosk-redir.redirectscheme.scheme: https
-      traefik.http.routers.deatkiosk-http.entrypoints: http
-      traefik.http.routers.deatkiosk-http.middlewares: deatkiosk-redir
-      traefik.http.routers.deatkiosk-http.rule: Host(`kiosk.deatsfood.com`) || Host(`admkiosk.deatsfood.com`) || Host(`kiosmerchant.deatsfood.com`)
-      traefik.http.routers.deatkiosk.entrypoints: https
-      traefik.http.routers.deatkiosk.rule: Host(`kiosk.deatsfood.com`) || Host(`admkiosk.deatsfood.com`) || Host(`kiosmerchant.deatsfood.com`)
-      traefik.http.routers.deatkiosk.tls: "true"
-      traefik.http.routers.deatkiosk.tls.certresolver: letsencrypt
-      traefik.http.services.deatkiosk.loadbalancer.server.port: "3000"
-  kiosk-db:
     image: mariadb:11
     container_name: deat-kiosk-db
     restart: unless-stopped
