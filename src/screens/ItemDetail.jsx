@@ -41,17 +41,19 @@ export default function ItemDetail({ menu }) {
   return (
     <main className="screen item-screen">
       <div className="item-hero">
-        <Photo src={item.imageUrl} alt={item.name} className="item-hero-photo" />
-        <button type="button" className="round-btn round-btn-float" onClick={() => actions.go(SCREENS.MENU)} aria-label={t.close}>
-          <IconClose size={26} width={2.2} />
-        </button>
-      </div>
-      <section className="item-panel">
+        <div className="item-hero-media">
+          <Photo src={item.imageUrl} alt={item.name} className="item-hero-photo" />
+          <button type="button" className="round-btn round-btn-float" onClick={() => actions.go(SCREENS.MENU)} aria-label={t.close}>
+            <IconClose size={26} width={2.2} />
+          </button>
+        </div>
         <div className="item-head">
           <h1>{item.name}</h1>
+          {item.description && <p>{item.description}</p>}
           <div className="item-head-price">{formatHTG(item.price)}</div>
-          <p>{item.description}</p>
         </div>
+      </div>
+      <section className="item-panel">
 
         {item.options.map((o) => (
           <fieldset key={o.id} className="opt-group">
