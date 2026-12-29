@@ -78,7 +78,7 @@ export default function MenuEditor({ role, restaurantId, restaurantName }) {
           <button type="button" className={cat === 'all' ? 'on' : ''} onClick={() => setCat('all')}>Tout <small>{menu.items.length}</small></button>
           {menu.categories.map((c) => (
             <button type="button" key={c.id} className={cat === c.id ? 'on' : ''} onClick={() => setCat(c.id)}>
-              {c.name} <small>{menu.items.filter((i) => i.categoryId === c.id).length}</small>
+              {c.imageUrl && <img className="me-tab-img" src={c.imageUrl} alt="" />}{c.name} <small>{menu.items.filter((i) => i.categoryId === c.id).length}</small>
             </button>
           ))}
         </div>
@@ -261,6 +261,26 @@ function ItemModal({ item, menu, api, onClose, onSaved }) {
   );
 }
 
+function CategoryPhoto({ c, api, onChanged, say }) {
+  const ref = useRef(null);
+  const [busy, setBusy] = useState(false);
+  const pick = async (file) => {
+    if (!file) return;
+    setBusy(true);
+    try { const url = await api.upload(await resizeImage(file, 600)); await api.updateCategory(c.id, { imageUrl: url }); onChanged(); say('Foto kategori a anrejistre.'); } catch (e) { say(e.message); }
+    setBusy(false);
+  };
+  return (
+    <>
+      <button type="button" className={`me-cat-photo ${c.imageUrl ? 'has' : ''}`} disabled={busy} onClick={() => ref.current?.click()} aria-label={`Foto ${c.name}`}>
+        {c.imageUrl ? <img src={c.imageUrl} alt="" /> : <IcImage size={18} />}
+        {busy && <span>…</span>}
+      </button>
+      <input ref={ref} type="file" accept="image/*" hidden onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} />
+    </>
+  );
+}
+
 function CategoriesModal({ menu, api, onClose, onChanged, say }) {
   const [name, setName] = useState('');
   const [names, setNames] = useState(() => Object.fromEntries(menu.categories.map((c) => [c.id, c.name])));
@@ -281,12 +301,14 @@ function CategoriesModal({ menu, api, onClose, onChanged, say }) {
       <div className="me-cats">
         {menu.categories.map((c) => (
           <div key={c.id} className="me-cat-row">
+            <CategoryPhoto c={c} api={api} onChanged={onChanged} say={say} />
             <input value={names[c.id] ?? c.name} onChange={(e) => setNames((n) => ({ ...n, [c.id]: e.target.value }))} onBlur={() => rename(c)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
             <span>{menu.items.filter((i) => i.categoryId === c.id).length} pwodui</span>
             <button type="button" className="me-icon" aria-label={`Efase ${c.name}`} onClick={() => remove(c)}><IcTrash size={16} /></button>
           </div>
         ))}
         {menu.categories.length === 0 && <p className="me-hint">Pa gen kategori ankò.</p>}
+        {menu.categories.length > 0 && <p className="me-hint">Peze kare foto a pou mete oswa chanje foto kategori a. Li parèt sou kiosk la.</p>}
         <div className="me-cat-add">
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nouvo kategori (egz. Desè)" onKeyDown={(e) => { if (e.key === 'Enter') add(); }} />
           <button type="button" className="me-btn primary" onClick={add} disabled={!name.trim()}><IcPlus size={16} w={2.4} />Ajoute</button>

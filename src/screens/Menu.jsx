@@ -63,7 +63,7 @@ export default function Menu({ restaurant, menu }) {
                 aria-current={on ? 'true' : undefined}
                 onClick={() => actions.setCat(c.id)}
               >
-                <Icon size={26} width={1.8} />
+                {c.imageUrl ? <img className="cat-photo" src={c.imageUrl} alt="" /> : <Icon size={26} width={1.8} />}
                 <span className="cat-label">{c.name}</span>
                 {on && <IconNext size={18} width={2.4} />}
               </button>

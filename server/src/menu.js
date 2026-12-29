@@ -11,7 +11,7 @@ const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).cat
 const bad = (res, status, error) => res.status(status).json({ error });
 const str = (v, max) => String(v ?? '').trim().slice(0, max);
 
-export const fmtCategory = (c) => ({ id: c.id, name: c.name, sort: c.sort });
+export const fmtCategory = (c) => ({ id: c.id, name: c.name, sort: c.sort, imageUrl: c.image_url || null });
 export const fmtItem = (i) => ({
   id: i.id, categoryId: i.category_id, name: i.name, description: i.description, price: i.price, imageUrl: i.image_url,
   options: (typeof i.options === 'string' ? JSON.parse(i.options) : i.options) || [],
@@ -69,7 +69,7 @@ export function menuRoutes(cfg) {
     const name = str(req.body.name, 80);
     if (!restaurantId || !name) return bad(res, 400, 'Non kategori a obligatwa.');
     const sort = (await one('SELECT COALESCE(MAX(sort),0)+1 AS s FROM menu_categories WHERE restaurant_id = ?', [restaurantId])).s;
-    const row = { id: id('cat'), restaurant_id: restaurantId, name, sort, updated_at: now() };
+    const row = { id: id('cat'), restaurant_id: restaurantId, name, sort, image_url: req.body.imageUrl ? str(req.body.imageUrl, 300) : null, updated_at: now() };
     await q('INSERT INTO menu_categories SET ?', [row]);
     res.json({ category: fmtCategory(row) });
   }));
@@ -78,6 +78,7 @@ export function menuRoutes(cfg) {
     const set = { updated_at: now() };
     if (req.body.name !== undefined) set.name = str(req.body.name, 80);
     if (req.body.sort !== undefined) set.sort = parseInt(req.body.sort, 10) || 0;
+    if (req.body.imageUrl !== undefined) set.image_url = req.body.imageUrl ? str(req.body.imageUrl, 300) : null;
     await q('UPDATE menu_categories SET ? WHERE id = ? AND restaurant_id = ?', [set, req.params.id, rid(req)]);
     res.json({ ok: true });
   }));

@@ -102,3 +102,9 @@
 .me-cat-add { display: flex; gap: 0.5rem; margin-top: 0.5rem; padding-top: 0.8rem; border-top: 1px solid #EFECE8; }
 .me-toast { position: fixed; z-index: 70; left: 50%; bottom: 1.6rem; transform: translateX(-50%); padding: 0.85rem 1.3rem; border-radius: 0.8rem; background: #121212; color: #fff; font-weight: 600; font-family: var(--font); }
 .me-toggles { flex-wrap: wrap; gap: 0.35rem 0.6rem; } .me-toggles .me-switch { width: 2.1rem; height: 1.25rem; } .me-toggles .me-switch span { width: 0.95rem; height: 0.95rem; } .me-toggles .me-switch.on span { transform: translateX(0.85rem); }
+.me-cat-photo { position: relative; width: 3rem; height: 3rem; flex-shrink: 0; border-radius: 0.7rem !important; border: 1.5px dashed #D6D1CA !important; background: #FAF8F6 !important; display: flex !important; align-items: center; justify-content: center; overflow: hidden; color: #807A73 !important; }
+.me-cat-photo.has { border-style: solid !important; }
+.me-cat-photo img { width: 100%; height: 100%; object-fit: cover; }
+.me-cat-photo span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(255, 255, 255, 0.8); }
+.me-tabs button { display: inline-flex; align-items: center; gap: 0.4rem; }
+.me-tab-img { width: 1.6rem; height: 1.6rem; border-radius: 50%; object-fit: cover; margin-left: -0.5rem; }

@@ -59,6 +59,12 @@ if (!count) {
   console.log(`✓ Meni: ${items.length} pwodui ak foto`);
 }
 
+// Foto kategori: si yon kategori pa gen foto, pran foto premye pwodui ki ladan l
+const bare = await q('SELECT c.id, (SELECT i.image_url FROM menu_items i WHERE i.category_id = c.id AND i.image_url IS NOT NULL ORDER BY i.sort LIMIT 1) AS img FROM menu_categories c WHERE c.restaurant_id = ? AND (c.image_url IS NULL OR c.image_url = "")', [rest.id]);
+let nCat = 0;
+for (const c of bare) if (c.img) { await q('UPDATE menu_categories SET image_url = ?, updated_at = ? WHERE id = ?', [c.img, Date.now(), c.id]); nCat++; }
+if (nCat) console.log(`✓ Foto kategori: ${nCat}`);
+
 let kiosk = await one('SELECT * FROM kiosks WHERE restaurant_id = ? ORDER BY created_at LIMIT 1', [rest.id]);
 if (!kiosk) {
   let code; do { code = String(crypto.randomInt(100000, 1000000)); } while (await one('SELECT id FROM kiosks WHERE code = ?', [code]));
@@ -74,6 +80,9 @@ if (!m) {
   let phone = '37000001'; while (await one('SELECT id FROM merchants WHERE phone = ?', [phone])) phone = String(Number(phone) + 1);
   m = { id: id('m'), restaurant_id: rest.id, name: `Machann ${name}`, phone, pin_hash: await bcrypt.hash(pin, 10), role: 'owner', active: 1, failed_attempts: 0, locked_until: null, created_at: now };
   await q('INSERT INTO merchants SET ?', [m]);
-} else await q('UPDATE merchants SET pin_hash = ?, failed_attempts = 0, locked_until = NULL WHERE id = ?', [await bcrypt.hash(pin, 10), m.id]);
-console.log(`✓ Machann: telefòn ${m.phone} · PIN ${pin}`);
+  console.log(`✓ Machann: telefòn ${m.phone} · PIN ${pin}`);
+} else if (process.argv.includes('--reset-pin')) {
+  await q('UPDATE merchants SET pin_hash = ?, failed_attempts = 0, locked_until = NULL WHERE id = ?', [await bcrypt.hash(pin, 10), m.id]);
+  console.log(`✓ Machann: telefòn ${m.phone} · nouvo PIN ${pin}`);
+} else console.log(`• Machann: telefòn ${m.phone} (PIN pa chanje; mete --reset-pin pou chanje l)`);
 await pool.end();
