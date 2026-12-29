@@ -65,7 +65,7 @@ export async function getMenu() {
  */
 export async function startPayment(req) {
   // TODO D-eat: rele API MonCash / NatCash (QR oswa demann sou nimewo) oswa terminal kat la.
-  if (LIVE) return call('kiosk', 'POST', '/kiosk/payments', { amount: req.amount, method: req.method, mode: req.mode });
+  if (LIVE) return call('kiosk', 'POST', '/kiosk/payments', { amount: req.amount, method: req.method, mode: req.mode, phone: req.phone, customerName: req.customerName });
   await wait(400);
   const paymentId = 'pay_' + Date.now();
   payments.set(paymentId, { ...req, status: 'pending', startedAt: Date.now() });

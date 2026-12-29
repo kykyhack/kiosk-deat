@@ -4,6 +4,20 @@ import { TopBar, Stepper, Keypad } from '../components/Common.jsx';
 import { IconAlert, IconCash, IconCard, IconClock, IconPhone, IconQr } from '../components/Icons.jsx';
 import { formatHTG } from '../i18n.js';
 import * as connector from '../services/connector.js';
+import QRCode from 'qrcode';
+
+// Vrè kòd QR (lyen paj peman MonCash la). Kliyan an eskane l ak kamera telefòn li.
+function PayQr({ data, label }) {
+  const [src, setSrc] = useState('');
+  useEffect(() => {
+    let alive = true;
+    if (!data) { setSrc(''); return undefined; }
+    QRCode.toDataURL(data, { width: 600, margin: 1, errorCorrectionLevel: 'M', color: { dark: '#17181A', light: '#FFFFFF' } })
+      .then((u) => { if (alive) setSrc(u); }).catch(() => setSrc(''));
+    return () => { alive = false; };
+  }, [data]);
+  return src ? <img className="qr-img" src={src} alt={`QR ${label}`} /> : null;
+}
 
 const METHODS = [
   { id: 'moncash', label: 'MonCash', wallet: true },
@@ -39,14 +53,15 @@ export default function Payment({ restaurant }) {
     setError('');
     setPhase('starting');
     try {
-      const p = await connector.startPayment({ amount: total, ...req });
+      const p = await connector.startPayment({ amount: total, customerName: state.customerName.trim(), ...req });
       paymentRef.current = p;
       setPayment(p);
       setPhase('waiting');
     } catch (e) {
+      setError(e?.message && e.status >= 500 ? e.message : '');
       setPhase('failed');
     }
-  }, [cancelCurrent, total]);
+  }, [cancelCurrent, total, state.customerName]);
 
   // QR ak kat: kòmanse peman an touswit. Nimewo: tann kliyan an voye demann lan.
   useEffect(() => {
@@ -166,19 +181,33 @@ export default function Payment({ restaurant }) {
 
           {isWallet && mode === 'qr' && (
             <div className="qr-wrap">
-              <div className="qr-box" role="img" aria-label={`QR ${methodLabel}`}>
-                {/* TODO D-eat: montre vrè kòd QR ki soti nan API MonCash / NatCash (payment.qrData). */}
-                <IconQr size={72} width={1.2} />
-                <span>{payment?.qrData ? `QR ${methodLabel}` : '…'}</span>
+              <div className={`qr-box ${payment?.live ? 'qr-live' : ''}`} role="img" aria-label={`QR ${methodLabel}`}>
+                {payment?.live ? <PayQr data={payment.qrData} label={methodLabel} /> : (
+                  <>
+                    <IconQr size={72} width={1.2} />
+                    <span>{payment?.qrData ? `QR ${methodLabel}` : '…'}</span>
+                  </>
+                )}
               </div>
               <div className="qr-text">
-                <h2>{t.scanTitle(methodLabel)}</h2>
+                <h2>{payment?.live ? t.scanCamera(methodLabel) : t.scanTitle(methodLabel)}</h2>
                 <p>{t.scanHint(formatHTG(total))}</p>
               </div>
             </div>
           )}
 
-          {isWallet && mode === 'phone' && (
+          {isWallet && mode === 'phone' && payment?.live && (
+            <div className="qr-wrap">
+              <div className="qr-box qr-live" role="img" aria-label={`QR ${methodLabel}`}><PayQr data={payment.qrData} label={methodLabel} /></div>
+              <div className="qr-text">
+                <h2>{payment.smsSent ? t.smsSentTitle(formattedPhone) : t.smsFallbackTitle}</h2>
+                <p>{payment.smsSent ? t.smsSentHint : t.scanCamera(methodLabel)}</p>
+                <button type="button" className="link-btn" onClick={() => { cancelCurrent(); setPhase('idle'); }}>{t.changeNumber}</button>
+              </div>
+            </div>
+          )}
+
+          {isWallet && mode === 'phone' && !payment?.live && (
             <div className="phone-wrap">
               <div className="phone-form">
                 <label htmlFor="phone">{t.typeYourNumber(methodLabel)}</label>
@@ -230,7 +259,7 @@ export default function Payment({ restaurant }) {
             {!error && phase === 'waiting' && (
               <>
                 <span><IconClock size={20} />{t.waiting}</span>
-                {connector.DEMO_MODE && (
+                {connector.DEMO_MODE && !payment?.live && (
                   <button type="button" className="link-btn" onClick={() => connector.simulatePaid(payment.paymentId)}>{t.demoConfirm}</button>
                 )}
               </>

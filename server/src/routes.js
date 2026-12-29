@@ -6,6 +6,7 @@ import { rateLimit } from 'express-rate-limit';
 import { q, one, id, pool, setup } from './db.js';
 import { sign, need, readCustomer } from './auth.js';
 import { sendSms } from './sms.js';
+import { bazikEnabled, createBazik } from './bazik.js';
 import { menuVersion } from './menu.js';
 import { computeSplit, settleMerchantCollected, settleDeatCollected, blockedMethods, walletSummary } from './wallet.js';
 
@@ -62,6 +63,36 @@ async function creditPoints(order) {
 export default function routes(cfg) {
   const r = express.Router();
   const demoPayments = cfg.DEMO_PAYMENTS === '1';
+  const bazik = bazikEnabled(cfg) ? createBazik(cfg) : null;
+  const publicUrl = (cfg.PUBLIC_URL || 'https://kiosk.deatsfood.com').replace(/\/+$/, '');
+  const lastCheck = new Map(); // pa mande Bazik plis pase yon fwa chak 3 segonn pou menm peman an
+  if (bazik) console.log('[moncash] Bazik aktive');
+
+  // Verifye yon peman MonCash dirèkteman nan Bazik epi mete l 'paid' si li bon.
+  async function checkBazik(p, force = false) {
+    if (!bazik || !p || p.status !== 'pending' || !p.provider_ref) return p?.status;
+    const last = lastCheck.get(p.id) || 0;
+    if (!force && Date.now() - last < 3000) return p.status;
+    lastCheck.set(p.id, Date.now());
+    let v;
+    try { v = await bazik.verify(p.provider_ref); } catch (e) { console.warn('[moncash] verify:', e.message); return p.status; }
+    if (v.status === 'successful') {
+      if (v.amount && Math.round(v.amount) !== Number(p.amount)) {
+        console.warn(`[moncash] montan pa matche pou ${p.id}: ${v.amount} != ${p.amount}`);
+        await q("UPDATE payments SET status = 'failed' WHERE id = ? AND status = 'pending'", [p.id]);
+        return 'failed';
+      }
+      await q("UPDATE payments SET status = 'paid' WHERE id = ? AND status = 'pending'", [p.id]);
+      lastCheck.delete(p.id);
+      return 'paid';
+    }
+    if (v.status === 'failed' || v.status === 'cancelled') {
+      await q("UPDATE payments SET status = 'failed' WHERE id = ? AND status = 'pending'", [p.id]);
+      lastCheck.delete(p.id);
+      return 'failed';
+    }
+    return 'pending';
+  }
 
   r.get('/health', (req, res) => res.json({ ok: true, time: now() }));
 
@@ -163,20 +194,71 @@ export default function routes(cfg) {
     res.json({ kiosk: fmtKiosk(k), restaurant: fmtRestaurant(rest), overrides: overridesMap(overrides), menuVersion: await menuVersion(k.restaurant_id), blockedMethods: await blockedMethods(rest) });
   }));
 
-  r.post('/kiosk/payments', need('kiosk'), wrap(async (req, res) => {
+  r.post('/kiosk/payments', need('kiosk'), limiter(200), wrap(async (req, res) => {
     const amount = Math.round(Number(req.body.amount));
     const method = String(req.body.method || '');
     if (!amount || amount <= 0 || !['moncash', 'natcash', 'card'].includes(method)) return bad(res, 400, 'Peman an pa valid.');
-    const p = { id: id('pay'), amount, method, mode: String(req.body.mode || 'qr') };
+    const mode = req.body.mode === 'phone' ? 'phone' : 'qr';
+    const phone = String(req.body.phone || '').replace(/\D/g, '');
+    if (mode === 'phone' && !/^\d{8}$/.test(phone)) return bad(res, 400, 'Nimewo a dwe gen 8 chif.');
+    const p = { id: id('pay'), amount, method, mode };
     await q('INSERT INTO payments (id, kiosk_id, restaurant_id, amount, method, mode, status, created_at) VALUES (?,?,?,?,?,?,?,?)',
-      [p.id, req.kiosk.id, req.kiosk.restaurant_id, amount, method, p.mode, 'pending', now()]);
-    // TODO: rele API MonCash / NatCash pou jwenn QR la; webhook la ap mete status = 'paid'.
-    res.json({ paymentId: p.id, qrData: `DEAT-${method}-${p.id}` });
+      [p.id, req.kiosk.id, req.kiosk.restaurant_id, amount, method, mode, 'pending', now()]);
+
+    if (method === 'moncash' && bazik) {
+      const rest = await one('SELECT name FROM restaurants WHERE id = ?', [req.kiosk.restaurant_id]);
+      let bz;
+      try {
+        bz = await bazik.createPayment({
+          gdes: amount, referenceId: p.id, description: `Kòmand D-eat · ${rest?.name || 'Restoran'}`,
+          successUrl: `${publicUrl}/api/pay/return?p=${p.id}`, errorUrl: `${publicUrl}/api/pay/return?p=${p.id}&e=1`,
+          webhookUrl: `${publicUrl}/api/webhooks/bazik`, customerName: req.body.customerName,
+        });
+      } catch (e) {
+        await q("UPDATE payments SET status = 'failed' WHERE id = ?", [p.id]);
+        console.warn('[moncash] create:', e.message);
+        return bad(res, 502, 'MonCash pa disponib kounye a. Eseye ankò oswa chwazi yon lòt mwayen.');
+      }
+      await q('UPDATE payments SET provider_ref = ? WHERE id = ?', [bz.orderId, p.id]);
+      let smsSent = false;
+      if (mode === 'phone') {
+        try {
+          const r = await sendSms(cfg, `+509${phone}`, `D-eat: peye ${amount} HTG ak MonCash pou kòmand ou a: ${bz.redirectUrl}`);
+          smsSent = !r?.dev;
+        } catch (e) { console.warn('[moncash] sms:', e.message); }
+      }
+      return res.json({ paymentId: p.id, qrData: bz.redirectUrl, payUrl: bz.redirectUrl, live: true, smsSent });
+    }
+    // Lòt metòd yo (NatCash, kat) poko konekte: mòd demo.
+    res.json({ paymentId: p.id, qrData: `DEAT-${method}-${p.id}`, live: false });
   }));
 
   r.get('/kiosk/payments/:id', need('kiosk'), wrap(async (req, res) => {
-    const p = await one('SELECT status FROM payments WHERE id = ? AND kiosk_id = ?', [req.params.id, req.kiosk.id]);
-    res.json({ status: p ? p.status : 'failed' });
+    const p = await one('SELECT * FROM payments WHERE id = ? AND kiosk_id = ?', [req.params.id, req.kiosk.id]);
+    if (!p) return res.json({ status: 'failed' });
+    res.json({ status: await checkBazik(p) });
+  }));
+
+  // Webhook Bazik: nou pa fè kontni an konfyans, nou toujou re-verifye ak API Bazik la.
+  r.post('/webhooks/bazik', limiter(120), wrap(async (req, res) => {
+    const b = req.body || {};
+    const d = b.data || b;
+    const ref = String(d.referenceId || d.reference_id || '');
+    const orderId = String(d.orderId || d.order_id || '');
+    const p = ref ? await one('SELECT * FROM payments WHERE id = ?', [ref])
+      : orderId ? await one('SELECT * FROM payments WHERE provider_ref = ?', [orderId]) : null;
+    if (p) await checkBazik(p, true);
+    res.json({ received: true });
+  }));
+
+  // Paj MonCash la voye kliyan an la apre peman an (sou telefòn li).
+  r.get('/pay/return', wrap(async (req, res) => {
+    const p = req.query.p ? await one('SELECT * FROM payments WHERE id = ?', [String(req.query.p)]) : null;
+    const status = p ? await checkBazik(p, true) : 'failed';
+    const ok = status === 'paid';
+    res.set('Content-Type', 'text/html; charset=utf-8').send(`<!doctype html><html lang="ht"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>D-eat</title>
+<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:Inter,system-ui,sans-serif;background:#F7F6F3;color:#1D2939}main{background:#fff;border-radius:24px;padding:40px 28px;max-width:360px;margin:20px;text-align:center;border:1px solid #EAECF0}b{display:block;font-size:56px;line-height:1;margin-bottom:16px;color:${ok ? '#12B76A' : status === 'pending' ? '#FF5500' : '#F04438'}}h1{font-size:22px;margin:0 0 8px}p{color:#667085;margin:0;line-height:1.5}</style></head>
+<body><main><b>${ok ? '✓' : status === 'pending' ? '…' : '×'}</b><h1>${ok ? 'Peman an pase!' : status === 'pending' ? 'N ap tann konfimasyon' : 'Peman an pa pase'}</h1><p>${ok ? 'Retounen sou kiosk la, kòmand ou a ap parèt.' : status === 'pending' ? 'Gade ekran kiosk la, l ap mete l ajou poukont li.' : 'Retounen sou kiosk la pou eseye ankò.'}</p></main></body></html>`);
   }));
 
   r.post('/kiosk/payments/:id/cancel', need('kiosk'), wrap(async (req, res) => {
@@ -187,7 +269,8 @@ export default function routes(cfg) {
   // Sèlman pou demo (DEMO_PAYMENTS=1): konfime yon peman san MonCash.
   r.post('/kiosk/payments/:id/demo-confirm', need('kiosk'), wrap(async (req, res) => {
     if (!demoPayments) return bad(res, 403, 'Mòd demo a pa aktif.');
-    await q("UPDATE payments SET status = 'paid' WHERE id = ? AND kiosk_id = ? AND status = 'pending'", [req.params.id, req.kiosk.id]);
+    // Yon vrè peman MonCash (Bazik) pa janm ka konfime an demo.
+    await q("UPDATE payments SET status = 'paid' WHERE id = ? AND kiosk_id = ? AND status = 'pending' AND provider_ref IS NULL", [req.params.id, req.kiosk.id]);
     res.json({ ok: true });
   }));
 

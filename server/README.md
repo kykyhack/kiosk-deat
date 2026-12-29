@@ -56,3 +56,12 @@ node test/smoke.js   # tès tout chemen yo (API=http://localhost:3000/api)
 ## Sa ki rete pou konekte
 - **MonCash / NatCash**: `POST /api/kiosk/payments` gen yon `TODO` pou rele API yo, ak yon webhook ki mete peman an `paid`.
 - **Meni**: pou kounye a meni an se meni egzanp lan; machann nan ka kache/fini plat yo (sere nan MySQL). Pwochen etap: li meni restoran an nan baz done D-eat la.
+
+## MonCash (Bazik)
+
+1. Nan tablo Bazik la (bazik.io), pran **User ID** ak **Secret Key** ou yo.
+2. Sou sèvè a: `cd /opt/deat-kiosk/deploy && sh set-bazik.sh`. Kole kle yo lè li mande yo (Secret Key a pap parèt sou ekran an).
+3. Nan Bazik, mete webhook la sou `https://kiosk.deatsfood.com/api/webhooks/bazik`.
+
+Kiosk la montre yon vrè QR (lyen paj peman MonCash la). Si kliyan an tape nimewo l, nou voye lyen an pa SMS (sa mande `SMS_PROVIDER=twilio`), epi QR la rete sou ekran an tou.
+Sèvè a toujou re-verifye chak peman dirèkteman nan API Bazik la (`GET /order/{id}`), e montan an dwe egal total kòmand lan. Yon peman MonCash pa janm ka konfime ak bouton demo a.
