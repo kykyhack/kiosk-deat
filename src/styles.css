@@ -817,3 +817,14 @@ button.chip-accent { height: 3rem; font-size: 1rem; padding: 0 1.25rem; }
   backdrop-filter: blur(1rem) saturate(160%);
   -webkit-backdrop-filter: blur(1rem) saturate(160%);
 }
+
+/* Kiosk an poz (machann nan mete l an poz) */
+.paused-screen { position: absolute; inset: 0; z-index: 20; background: rgba(252, 251, 250, 0.94); display: flex; align-items: center; justify-content: center; }
+.paused-card { width: 36rem; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 1rem; }
+.paused-dot { width: 1.25rem; height: 1.25rem; border-radius: 50%; background: var(--orange); }
+.paused-card h2 { margin: 0; font-size: 3rem; font-weight: 800; letter-spacing: -0.02em; }
+.paused-card p { margin: 0; font-size: 1.375rem; line-height: 1.5; color: var(--muted); }
+
+/* Kach */
+.cash-btn { margin-top: 0.5rem; padding: 0 2.25rem; }
+.check-badge.cash { background: var(--orange); }

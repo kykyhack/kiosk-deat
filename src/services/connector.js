@@ -9,6 +9,7 @@
 // ─────────────────────────────────────────────────────────────
 
 import { sampleRestaurant, sampleCategories, sampleItems } from '../data/sampleMenu.js';
+import { nextOrderNumber, publishOrder, getMenuOverrides } from './orderBus.js';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -17,7 +18,16 @@ export const DEMO_MODE = true;
 const DEMO_PAY_MS = 6000;
 
 const payments = new Map();
-let orderCounter = 44;
+
+/** Meni konplè a (pou tablo machann nan), ak chanjman machann nan fè yo. */
+export async function getFullMenu() {
+  return { categories: sampleCategories, items: applyOverrides(sampleItems) };
+}
+
+function applyOverrides(items) {
+  const ov = getMenuOverrides();
+  return items.map((i) => ({ ...i, ...(ov[i.id] || {}) }));
+}
 
 /** Enfòmasyon restoran kiosk la mare ak li a. */
 export async function getRestaurant() {
@@ -32,7 +42,7 @@ export async function getMenu() {
   await wait(200);
   return {
     categories: sampleCategories,
-    items: sampleItems.filter((i) => i.visibleKiosk),
+    items: applyOverrides(sampleItems).filter((i) => i.visibleKiosk),
   };
 }
 
@@ -75,12 +85,15 @@ export function simulatePaid(paymentId) {
  * Voye kòmand lan bay machann nan (tablèt + web) apre peman konfime.
  * @returns {Promise<{ orderId:string, orderNumber:string }>}
  */
-export async function submitOrder(order, paymentId) {
+export async function submitOrder(order, paymentId, opts = {}) {
   // TODO D-eat: ekri kòmand lan nan koleksyon kòmand D-eat la ak source: 'kiosk',
   // type (sou_plas / pou_pote_ale), customerName, table, paymentId.
   await wait(500);
-  orderCounter += 1;
-  return { orderId: 'ord_' + Date.now(), orderNumber: 'K-' + String(orderCounter).padStart(3, '0'), order, paymentId };
+  const orderId = 'ord_' + Date.now();
+  const orderNumber = nextOrderNumber();
+  // Demo: kòmand lan parèt sou tablo machann nan (machann.html) nan menm navigatè a.
+  publishOrder({ ...order, id: orderId, number: orderNumber, paymentId, status: opts.unpaid ? 'unpaid' : 'new', createdAt: Date.now() });
+  return { orderId, orderNumber, order, paymentId };
 }
 
 /** Voye yon SMS bay kliyan an lè manje a pare (opsyonèl). */

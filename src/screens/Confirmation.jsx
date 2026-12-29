@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useOrder } from '../state/OrderContext.jsx';
-import { IconCheck } from '../components/Icons.jsx';
+import { IconCheck, IconCash } from '../components/Icons.jsx';
 import { formatHTG } from '../i18n.js';
 import * as connector from '../services/connector.js';
 
@@ -47,10 +47,19 @@ export default function Confirmation() {
       </section>
 
       <section className="confirm-right">
-        <div className="check-badge"><IconCheck size={50} width={2.6} /></div>
+        <div className={`check-badge ${r.cash ? 'cash' : ''}`}>{r.cash ? <IconCash size={50} width={2.2} /> : <IconCheck size={50} width={2.6} />}</div>
         <div>
-          <h1>{t.thanks1}<br />{t.thanks2}</h1>
-          <p className="muted">{t.paidWith(r.methodLabel, formatHTG(r.total))}</p>
+          {r.cash ? (
+            <>
+              <h1>{t.cashDoneTitle1}<br />{t.cashDoneTitle2}</h1>
+              <p className="muted">{t.cashDoneText} {t.total}: {formatHTG(r.total)}</p>
+            </>
+          ) : (
+            <>
+              <h1>{t.thanks1}<br />{t.thanks2}</h1>
+              <p className="muted">{t.paidWith(r.methodLabel, formatHTG(r.total))}</p>
+            </>
+          )}
         </div>
 
         <div className="card sms-card">

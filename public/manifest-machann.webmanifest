@@ -1,0 +1,18 @@
+{
+  "id": "./machann.html",
+  "name": "D-eat Machann",
+  "short_name": "D-eat Machann",
+  "description": "Tablo kòmann an dirèk pou restoran D-eat yo",
+  "start_url": "./machann.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "landscape",
+  "background_color": "#F7F6F4",
+  "theme_color": "#FF5500",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

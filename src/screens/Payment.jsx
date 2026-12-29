@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useOrder, SCREENS } from '../state/OrderContext.jsx';
 import { TopBar, Stepper, Keypad } from '../components/Common.jsx';
-import { IconAlert, IconCard, IconClock, IconPhone, IconQr } from '../components/Icons.jsx';
+import { IconAlert, IconCash, IconCard, IconClock, IconPhone, IconQr } from '../components/Icons.jsx';
 import { formatHTG } from '../i18n.js';
 import * as connector from '../services/connector.js';
 
@@ -9,6 +9,7 @@ const METHODS = [
   { id: 'moncash', label: 'MonCash', wallet: true },
   { id: 'natcash', label: 'NatCash', wallet: true },
   { id: 'card', label: null, wallet: false },
+  { id: 'cash', label: null, wallet: false, cash: true },
 ];
 
 export default function Payment({ restaurant }) {
@@ -23,7 +24,8 @@ export default function Payment({ restaurant }) {
 
   const dineIn = state.orderType === 'sou_plas';
   const current = METHODS.find((m) => m.id === method);
-  const methodLabel = current.label || t.debitCard;
+  const isCash = !!current.cash;
+  const methodLabel = current.label || (isCash ? t.cash : t.debitCard);
   const isWallet = current.wallet;
 
   const cancelCurrent = useCallback(() => {
@@ -48,7 +50,8 @@ export default function Payment({ restaurant }) {
 
   // QR ak kat: kòmanse peman an touswit. Nimewo: tann kliyan an voye demann lan.
   useEffect(() => {
-    if (method === 'card') begin({ method });
+    if (method === 'cash') { cancelCurrent(); setPhase('idle'); }
+    else if (method === 'card') begin({ method });
     else if (mode === 'qr') begin({ method, mode: 'qr' });
     else { cancelCurrent(); setPhase('idle'); }
     return () => {};
@@ -73,7 +76,7 @@ export default function Payment({ restaurant }) {
           type: state.orderType,
           customerName: state.customerName.trim(),
           table: dineIn ? restaurant.tables.prefix + state.tableDigits.padStart(2, '0') : null,
-          items: state.cart.map((l) => ({ itemId: l.itemId, name: l.name, qty: l.qty, unitPrice: l.unitPrice, selections: l.selections, note: l.note })),
+          items: state.cart.map((l) => ({ itemId: l.itemId, name: l.name, qty: l.qty, unitPrice: l.unitPrice, selections: l.selections, note: l.note, detail: l.detail })),
           subtotal: total,
           total,
           payment: { method, mode: method === 'card' ? 'card' : mode },
@@ -88,6 +91,25 @@ export default function Payment({ restaurant }) {
     const id = setInterval(tick, 1500);
     return () => { stop = true; clearInterval(id); };
   }, [phase, payment, actions, restaurant, state, dineIn, total, method, mode, methodLabel]);
+
+  // Kach: kòmand lan anrejistre men li pa ale nan kizin nan toutotan kesye a pa konfime peman an.
+  const submitCash = async () => {
+    setPhase('submitting');
+    const order = {
+      restaurantId: restaurant.id,
+      kioskId: restaurant.kioskId,
+      source: 'kiosk',
+      type: state.orderType,
+      customerName: state.customerName.trim(),
+      table: dineIn ? restaurant.tables.prefix + state.tableDigits.padStart(2, '0') : null,
+      items: state.cart.map((l) => ({ itemId: l.itemId, name: l.name, qty: l.qty, unitPrice: l.unitPrice, selections: l.selections, note: l.note, detail: l.detail })),
+      subtotal: total,
+      total,
+      payment: { method: 'cash', mode: 'counter' },
+    };
+    const res = await connector.submitOrder(order, null, { unpaid: true });
+    actions.finish({ ...res, methodLabel, total, table: order.table, name: order.customerName, cash: true });
+  };
 
   const sendPhone = () => {
     if (phone.length !== 8) return setError(t.needPhone);
@@ -118,8 +140,8 @@ export default function Payment({ restaurant }) {
                 className={`method ${m.id === method ? 'method-on' : ''}`}
                 onClick={() => setMethod(m.id)}
               >
-                <strong>{m.label || t.debitCard}</strong>
-                <span>{m.wallet ? t.qrOrNumber : t.cardReader}</span>
+                <strong>{m.label || (m.cash ? t.cash : t.debitCard)}</strong>
+                <span>{m.wallet ? t.qrOrNumber : m.cash ? t.cashSub : t.cardReader}</span>
               </button>
             ))}
           </div>
@@ -181,7 +203,16 @@ export default function Payment({ restaurant }) {
             </div>
           )}
 
-          {!isWallet && (
+          {isCash && (
+            <div className="card-wrap">
+              <div className="card-icon"><IconCash size={76} width={1.6} /></div>
+              <h2>{t.cashTitle}</h2>
+              <p>{t.cashHint}</p>
+              <button type="button" className="btn btn-primary btn-lg cash-btn" onClick={submitCash} disabled={phase === 'submitting'}>{t.cashConfirm}</button>
+            </div>
+          )}
+
+          {!isWallet && !isCash && (
             <div className="card-wrap">
               <div className="card-icon"><IconCard size={76} width={1.6} /></div>
               <h2>{t.insertCard}</h2>

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useOrder, SCREENS } from './state/OrderContext.jsx';
 import * as connector from './services/connector.js';
+import { isPaused, subscribe } from './services/orderBus.js';
 import Welcome from './screens/Welcome.jsx';
 import Menu from './screens/Menu.jsx';
 import ItemDetail from './screens/ItemDetail.jsx';
@@ -18,6 +19,14 @@ export default function App() {
   const [menu, setMenu] = useState(null);
   const [warn, setWarn] = useState(0);
   const lastTouch = useRef(Date.now());
+  const [paused, setPausedState] = useState(isPaused());
+
+  // Machann nan ka mete kiosk la an poz depi tablo li (demo: menm navigatè).
+  useEffect(() => subscribe((type) => {
+    if (type === 'pause') setPausedState(isPaused());
+    if (type === 'menu') connector.getMenu().then(setMenu);
+  }), []);
+  useEffect(() => { if (paused && state.screen !== SCREENS.CONFIRMATION) actions.reset(); }, [paused]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     Promise.all([connector.getRestaurant(), connector.getMenu()]).then(([r, m]) => {
@@ -69,6 +78,15 @@ export default function App() {
     <div className="kiosk" lang={state.lang}>
       <div className="ambient" aria-hidden="true"><span className="amb amb-1" /><span className="amb amb-2" /><span className="amb amb-3" /></div>
       {screen}
+      {paused && (
+        <div className="paused-screen" role="status">
+          <div className="paused-card">
+            <span className="paused-dot" aria-hidden="true" />
+            <h2>{t.pausedTitle}</h2>
+            <p>{t.pausedText}</p>
+          </div>
+        </div>
+      )}
       {warn > 0 && (
         <div className="modal-back" role="dialog" aria-modal="true" aria-labelledby="idle-title">
           <div className="modal">
