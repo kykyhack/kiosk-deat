@@ -112,6 +112,7 @@ export default function routes(cfg) {
     const a = { id: id('adm'), email, name: String(req.body.name || 'Super Admin').trim().slice(0, 120), password_hash: await bcrypt.hash(password, 12), created_at: now() };
     await q('INSERT INTO admins SET ?', [a]);
     setup.code = null;
+    await q("DELETE FROM settings WHERE k = 'setup_code'").catch(() => {});
     res.json({ token: sign('super', { sub: a.id }), admin: { id: a.id, email: a.email, name: a.name } });
   }));
 

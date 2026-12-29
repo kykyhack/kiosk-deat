@@ -234,7 +234,11 @@ async function seedAdmin(cfg) {
   const row = await one('SELECT COUNT(*) AS n FROM admins');
   if (row.n > 0) return;
   if (!cfg.ADMIN_EMAIL || !cfg.ADMIN_PASSWORD) {
-    setup.code = crypto.randomBytes(4).toString('hex').toUpperCase();
+    // Kòd la rete menm jan menm si sèvè a relanse (li sove nan baz done a jiskaske kont lan kreye).
+    await q('CREATE TABLE IF NOT EXISTS settings (k VARCHAR(60) PRIMARY KEY, v VARCHAR(255) NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+    const saved = await one("SELECT v FROM settings WHERE k = 'setup_code'");
+    setup.code = saved?.v || crypto.randomBytes(4).toString('hex').toUpperCase();
+    if (!saved) await q("INSERT INTO settings (k, v) VALUES ('setup_code', ?)", [setup.code]);
     console.log(`[setup] Pa gen super admin ankò. Kòd konfigirasyon: ${setup.code} (louvri sit Super Admin nan pou kreye kont lan)`);
     return;
   }
