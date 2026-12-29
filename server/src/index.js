@@ -7,6 +7,7 @@ import { connect } from './db.js';
 import { initAuth } from './auth.js';
 import routes from './routes.js';
 import { menuRoutes } from './menu.js';
+import { walletRoutes } from './wallet.js';
 import path from 'node:path';
 
 const cfg = process.env;
@@ -23,6 +24,7 @@ const menu = menuRoutes(cfg);
 app.use('/api', menu.router);
 app.use('/uploads', helmet.crossOriginResourcePolicy({ policy: 'cross-origin' }), express.static(menu.uploads, { maxAge: '30d', fallthrough: false }));
 
+app.use('/api', walletRoutes(cfg));
 app.use('/api', routes(cfg));
 app.use('/api', (req, res) => res.status(404).json({ error: 'Pa jwenn.' }));
 

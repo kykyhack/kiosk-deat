@@ -7,6 +7,7 @@ import { LIVE, merchant as merchantApi } from '../services/backend.js';
 import { makeDemoOrders } from './demoOrders.js';
 import logo from '../assets/logo-deat.png';
 import MenuEditor from '../menu/MenuEditor.jsx';
+import WalletPage from '../finance/WalletPage.jsx';
 import { splitOrder, sumOrders } from '../services/commission.js';
 import { IconBag, IconUtensils, IconClock, IconCheck, IconPin } from '../components/Icons.jsx';
 
@@ -25,6 +26,7 @@ const IconPlay = (p) => <I {...p}><path d="M7 5l12 7-12 7z" /></I>;
 const IconStore = (p) => <I {...p}><path d="M4 9l1.5-5h13L20 9" /><path d="M4 9h16v1a3 3 0 0 1-5.3 2 3 3 0 0 1-5.4 0A3 3 0 0 1 4 10z" /><path d="M5 12v8h14v-8" /><path d="M10 20v-5h4v5" /></I>;
 const IconExternal = (p) => <I {...p}><path d="M14 4h6v6" /><path d="M20 4l-9 9" /><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5" /></I>;
 const IconChef = (p) => <I {...p}><path d="M7 14a4 4 0 1 1 1.5-7.7A4 4 0 0 1 16 6a4 4 0 1 1 1 8" /><path d="M7 14v6h10v-6" /></I>;
+const IconWallet = (p) => <I {...p}><path d="M4 7a2 2 0 0 1 2-2h11v4" /><rect x="3" y="8" width="18" height="12" rx="2.5" /><path d="M16 14h2" /></I>;
 const IconBox = (p) => <I {...p}><path d="M4 8l8-4 8 4v8l-8 4-8-4z" /><path d="M4 8l8 4 8-4M12 12v8" /></I>;
 
 const DAYS = ['Dimanch', 'Lendi', 'Madi', 'Mèkredi', 'Jedi', 'Vandredi', 'Samdi'];
@@ -41,6 +43,7 @@ const NAV = [
   { id: 'orders', label: 'Kòmann', Icon: IconOrders },
   { id: 'menu', label: 'Meni', Icon: IconMenuBook },
   { id: 'sales', label: 'Lavant', Icon: IconChart },
+  { id: 'wallet', label: 'Wallet', Icon: IconWallet },
   { id: 'kiosk', label: 'Kiosk', Icon: IconTablet },
 ];
 
@@ -186,7 +189,7 @@ function MerchantBoard({ session, onLogout }) {
       <main className="m-main">
         <header className="m-head">
           <div className="m-head-left">
-            <h1>{page === 'orders' ? <>Kòmann <em>an dirèk</em></> : page === 'menu' ? <>Meni <em>restoran</em></> : page === 'sales' ? <>Lavant <em>jodi a</em></> : <>Kiosk <em>D-eat</em></>}{hasDemo && <span className="m-demo">Demo</span>}</h1>
+            <h1>{page === 'orders' ? <>Kòmann <em>an dirèk</em></> : page === 'menu' ? <>Meni <em>restoran</em></> : page === 'sales' ? <>Lavant <em>jodi a</em></> : page === 'wallet' ? <>Wallet <em>global</em></> : <>Kiosk <em>D-eat</em></>}{hasDemo && <span className="m-demo">Demo</span>}</h1>
             <p className="m-meta">
               <span>{restaurant.name}</span>
               <span>{session.merchant.name} · {session.merchant.role === 'owner' ? 'Pwopriyetè' : 'Kesye'}</span>
@@ -232,6 +235,7 @@ function MerchantBoard({ session, onLogout }) {
           </>
         )}
 
+        {page === 'wallet' && <WalletPage restaurantName={session.restaurant.name} />}
         {page === 'menu' && <MenuEditor role="merchant" restaurantId={session.restaurant.id} />}
         {page === 'sales' && <SalesPage orders={paidToday} unpaid={todays.length - paidToday.length} restaurant={session.restaurant} />}
         {page === 'kiosk' && <KioskPage paused={paused} onToggle={togglePause} onReset={resetDemo} restaurant={restaurant} kiosks={session.kiosks || []} />}

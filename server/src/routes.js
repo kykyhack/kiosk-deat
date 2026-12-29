@@ -7,6 +7,7 @@ import { q, one, id, pool, setup } from './db.js';
 import { sign, need, readCustomer } from './auth.js';
 import { sendSms } from './sms.js';
 import { menuVersion } from './menu.js';
+import { computeSplit, settleMerchantCollected, settleDeatCollected, blockedMethods, walletSummary } from './wallet.js';
 
 const digits = (s) => String(s ?? '').replace(/\D/g, '');
 const now = () => Date.now();
@@ -20,7 +21,7 @@ const limiter = (max, minutes = 15) => rateLimit({ windowMs: minutes * 60000, ma
 
 // ── Fòma done pou kliyan API a ─────────────────────────
 const parseJson = (v, d) => { if (v == null) return d; if (typeof v !== 'string') return v; try { return JSON.parse(v); } catch { return d; } };
-const fmtRestaurant = (r) => r && ({ id: r.id, name: r.name, zone: r.zone, phone: r.phone, active: !!r.active, createdAt: Number(r.created_at), commissionPct: Number(r.commission_pct || 0), fees: parseJson(r.fees, {}) });
+const fmtRestaurant = (r) => r && ({ id: r.id, name: r.name, zone: r.zone, phone: r.phone, active: !!r.active, createdAt: Number(r.created_at), commissionPct: Number(r.commission_pct || 0), fees: parseJson(r.fees, {}), channelRates: parseJson(r.channel_rates, {}), collectors: parseJson(r.collectors, {}), restrictDirect: r.restrict_direct === undefined ? true : !!r.restrict_direct, minWithdrawal: r.min_withdrawal ?? 500 });
 const METHODS = ['moncash', 'natcash', 'card', 'cash'];
 const pct = (v) => Math.max(0, Math.min(100, Math.round((Number(v) || 0) * 100) / 100));
 /** Komisyon D-eat + lòt komisyon (frè metòd peman an) sou yon kòmand. */
@@ -41,6 +42,7 @@ const fmtOrder = (o) => o && ({
   id: o.id, restaurantId: o.restaurant_id, kioskId: o.kiosk_id, number: o.number, status: o.status, type: o.type, table: o.table_label,
   customerName: o.customer_name, customerId: o.customer_id, items: typeof o.items === 'string' ? JSON.parse(o.items) : o.items,
   total: o.total, payment: { method: o.payment_method, mode: o.payment_mode }, paymentId: o.payment_id,
+  collectedBy: o.collected_by, channel: o.channel, settled: !!o.settled, commissionReversed: !!o.commission_reversed,
   commissionPct: Number(o.commission_pct || 0), commission: o.commission_amount || 0, feePct: Number(o.fee_pct || 0), fee: o.fee_amount || 0, net: o.net_amount ?? o.total,
   createdAt: Number(o.created_at), updatedAt: Number(o.updated_at),
 });
@@ -158,7 +160,7 @@ export default function routes(cfg) {
     const k = await one('SELECT * FROM kiosks WHERE id = ?', [req.kiosk.id]);
     const rest = await one('SELECT * FROM restaurants WHERE id = ?', [k.restaurant_id]);
     const overrides = await q('SELECT * FROM menu_overrides WHERE restaurant_id = ?', [k.restaurant_id]);
-    res.json({ kiosk: fmtKiosk(k), restaurant: fmtRestaurant(rest), overrides: overridesMap(overrides), menuVersion: await menuVersion(k.restaurant_id) });
+    res.json({ kiosk: fmtKiosk(k), restaurant: fmtRestaurant(rest), overrides: overridesMap(overrides), menuVersion: await menuVersion(k.restaurant_id), blockedMethods: await blockedMethods(rest) });
   }));
 
   r.post('/kiosk/payments', need('kiosk'), wrap(async (req, res) => {
@@ -206,6 +208,14 @@ export default function routes(cfg) {
     }
     const cust = readCustomer(req);
     const customerId = cust?.sub || null;
+    const restRow = await one('SELECT * FROM restaurants WHERE id = ?', [req.kiosk.restaurant_id]);
+    const method = cash ? 'cash' : b.payment?.method;
+    const split = computeSplit(restRow, total, method, 'kiosk');
+    if (split.collected_by === 'merchant') {
+      // Peman dirèk machann: bloke si limit kredi a rive.
+      const blocked = await blockedMethods(restRow);
+      if (blocked.includes(method)) return bad(res, 402, 'Peman sa a pa disponib pou kounye a. Chwazi yon lòt metòd.', { code: 'CREDIT_LIMIT' });
+    }
 
     const conn = await pool.getConnection();
     let order;
@@ -220,13 +230,14 @@ export default function routes(cfg) {
         customer_name: String(b.customerName || '').trim().toUpperCase().slice(0, 40) || 'KLIYAN', customer_id: customerId,
         items: JSON.stringify(items), total, payment_method: cash ? 'cash' : b.payment?.method, payment_mode: cash ? 'counter' : b.payment?.mode || 'qr',
         payment_id: cash ? null : b.paymentId, points_credited: 0, created_at: now(), updated_at: now(),
-        ...splitTotal(rs, total, cash ? 'cash' : b.payment?.method),
+        ...split,
       };
       await conn.query('INSERT INTO orders SET ?', [order]);
       if (!cash) await conn.query('UPDATE payments SET order_id = ? WHERE id = ?', [order.id, b.paymentId]);
       await conn.commit();
     } catch (e) { await conn.rollback(); throw e; } finally { conn.release(); }
 
+    if (!cash) await settleMerchantCollected(order); // MonCash/NatCash machann nan: komisyon debite touswit
     const points = cash ? Math.floor(total / 50) : await creditPoints(order);
     res.json({ orderId: order.id, orderNumber: order.number, points: customerId ? points : 0 });
   }));
@@ -236,7 +247,7 @@ export default function routes(cfg) {
     const m = await one('SELECT * FROM merchants WHERE id = ?', [req.merchant.id]);
     const rest = await one('SELECT * FROM restaurants WHERE id = ?', [m.restaurant_id]);
     const kiosks = await q('SELECT * FROM kiosks WHERE restaurant_id = ? ORDER BY created_at', [m.restaurant_id]);
-    res.json({ merchant: fmtMerchant(m), restaurant: fmtRestaurant(rest), kiosks: kiosks.map((k) => fmtKiosk(k)) });
+    res.json({ merchant: fmtMerchant(m), restaurant: fmtRestaurant(rest), kiosks: kiosks.map((k) => fmtKiosk(k)), wallet: await walletSummary(m.restaurant_id) });
   }));
 
   r.get('/merchant/orders', need('merchant'), wrap(async (req, res) => {
@@ -252,7 +263,8 @@ export default function routes(cfg) {
     const next = FLOW[o.status];
     if (!next) return bad(res, 400, 'Kòmand sa a fini deja.');
     await q('UPDATE orders SET status = ?, updated_at = ? WHERE id = ?', [next, now(), o.id]);
-    if (o.status === 'unpaid') await creditPoints(o); // kach la resevwa nan kès la
+    if (o.status === 'unpaid') { await creditPoints(o); await settleMerchantCollected(o); } // kach la resevwa nan kès la
+    if (next === 'done') await settleDeatCollected(o); // D-eat te resevwa lajan an: wallet la kredite
     res.json({ order: fmtOrder({ ...o, status: next, updated_at: now() }) });
   }));
 
@@ -308,6 +320,10 @@ export default function routes(cfg) {
     if (b.active !== undefined) set.active = b.active ? 1 : 0;
     if (b.commissionPct !== undefined) set.commission_pct = pct(b.commissionPct);
     if (b.fees !== undefined) set.fees = JSON.stringify(Object.fromEntries(METHODS.map((m) => [m, pct(b.fees?.[m])])));
+    if (b.channelRates !== undefined) set.channel_rates = JSON.stringify(Object.fromEntries(['kiosk', 'app', 'other'].map((c) => [c, b.channelRates?.[c] === '' || b.channelRates?.[c] == null ? null : pct(b.channelRates[c])])));
+    if (b.collectors !== undefined) set.collectors = JSON.stringify(Object.fromEntries([...METHODS, 'other'].map((m) => [m, b.collectors?.[m] === 'merchant' ? 'merchant' : 'deat'])));
+    if (b.restrictDirect !== undefined) set.restrict_direct = b.restrictDirect ? 1 : 0;
+    if (b.minWithdrawal !== undefined) set.min_withdrawal = Math.max(0, Math.round(Number(b.minWithdrawal) || 0));
     if (Object.keys(set).length) await q('UPDATE restaurants SET ? WHERE id = ?', [set, req.params.id]);
     res.json({ restaurant: fmtRestaurant(await one('SELECT * FROM restaurants WHERE id = ?', [req.params.id])) });
   }));

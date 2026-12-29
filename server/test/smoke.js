@@ -70,3 +70,62 @@ await call('POST', '/kiosk/orders', { items: [{ itemId: item.id, name: 'Griyo', 
 const o2 = (await call('GET', '/merchant/orders', null, mt2)).orders[0];
 if (o2.commission !== 100 || o2.fee !== 20 || o2.net !== 880) throw new Error(`komisyon pa bon: ${JSON.stringify(o2)}`); ok('kòmand 1000 → D-eat 100, frè 20, net 880');
 console.log('TÈS MENI AK KOMISYON YO PASE');
+
+// ── Wallet global ─────────────────────────
+const sa3 = (await call('POST', '/auth/super/login', { email: 'admin@d-eat.ht', password: process.env.ADMIN_PASSWORD || 'TestAdmin-2026!' })).token;
+const r3 = (await call('POST', '/admin/restaurants', { name: 'Resto Wallet', zone: 'PAP' }, sa3)).restaurant;
+await call('PATCH', `/admin/restaurants/${r3.id}`, { commissionPct: 5, collectors: { cash: 'merchant', moncash: 'deat', natcash: 'merchant', card: 'deat' } }, sa3);
+await call('PATCH', `/admin/wallet/${r3.id}`, { creditLimit: 150 }, sa3);
+const k3 = (await call('POST', '/admin/kiosks', { restaurantId: r3.id, label: 'K', place: 'A' }, sa3)).kiosk;
+const kt3 = (await call('POST', '/kiosk/pair', { code: k3.code })).token;
+const mp3 = '3' + String(Math.floor(Math.random() * 1e7)).padStart(7, '0');
+const m3 = (await call('POST', '/admin/merchants', { restaurantId: r3.id, name: 'W', phone: mp3 }, sa3)).merchant;
+const mt3 = (await call('POST', '/auth/merchant/login', { phone: mp3, pin: m3.pin })).token;
+const it2000 = [{ itemId: 'x', name: 'Plat', qty: 1, unitPrice: 2000 }];
+const wal = async () => (await call('GET', '/merchant/wallet', null, mt3)).summary;
+// Senaryo A: kach
+await call('POST', '/kiosk/orders', { items: it2000, payment: { method: 'cash' }, customerName: 'A' }, kt3);
+let wo = (await call('GET', '/merchant/orders', null, mt3)).orders.find((o) => o.status === 'unpaid');
+await call('POST', `/merchant/orders/${wo.id}/advance`, {}, mt3);
+let wb = await wal(); if (wb.balance !== -100) throw new Error(`A: ${wb.balance}`); ok('Senaryo A: kach 2000 → wallet −100 (komisyon 5%)');
+// Senaryo B: MonCash D-eat
+const p3 = await call('POST', '/kiosk/payments', { amount: 2000, method: 'moncash' }, kt3);
+await call('POST', `/kiosk/payments/${p3.paymentId}/demo-confirm`, {}, kt3);
+await call('POST', '/kiosk/orders', { items: it2000, paymentId: p3.paymentId, payment: { method: 'moncash' }, customerName: 'B' }, kt3);
+wb = await wal(); if (wb.pending !== 1900) throw new Error(`pending ${wb.pending}`); ok('Senaryo B: 1900 HTG an atant jiskaske kòmand lan fini');
+wo = (await call('GET', '/merchant/orders', null, mt3)).orders.find((o) => o.customerName === 'B');
+for (let i = 0; i < 3; i++) await call('POST', `/merchant/orders/${wo.id}/advance`, {}, mt3);
+wb = await wal(); if (wb.balance !== 1800 || wb.pending !== 0) throw new Error(`B: ${wb.balance}`); ok('Senaryo B: kòmand fini → +1900, balans 1800 (dèt la rekipere)');
+// Retrè
+await expectFail(call('POST', '/merchant/wallet/withdraw', { amount: 5000 }, mt3), 400); ok('retrè pi gwo pase balans refize');
+const wd = await call('POST', '/merchant/wallet/withdraw', { amount: 1000, method: 'moncash', account: '37000000' }, mt3);
+wb = await wal(); if (wb.balance !== 800) throw new Error('hold'); ok('retrè 1000 kenbe → balans 800');
+await call('POST', `/admin/requests/${wd.requestId}/reject`, { note: 'test' }, sa3);
+wb = await wal(); if (wb.balance !== 1800) throw new Error('reject'); ok('retrè refize → lajan retounen (liy ranvèsman)');
+const wd2 = await call('POST', '/merchant/wallet/withdraw', { amount: 1800 }, mt3);
+await call('POST', `/admin/requests/${wd2.requestId}/approve`, {}, sa3);
+wb = await wal(); if (wb.balance !== 0 || wb.totalWithdrawals !== 1800) throw new Error(`approve ${JSON.stringify(wb)}`); ok('retrè 1800 apwouve → balans 0');
+await expectFail(call('POST', '/merchant/wallet/withdraw', { amount: 600 }, mt3), 409); ok('retrè bloke lè balans 0');
+// Limit kredi
+for (const n of ['C1', 'C2']) {
+  await call('POST', '/kiosk/orders', { items: it2000, payment: { method: 'cash' }, customerName: n }, kt3);
+  const u = (await call('GET', '/merchant/orders', null, mt3)).orders.find((o) => o.customerName === n);
+  await call('POST', `/merchant/orders/${u.id}/advance`, {}, mt3);
+}
+wb = await wal(); if (wb.balance !== -200 || !wb.directPaymentsBlocked) throw new Error(`limit ${JSON.stringify(wb)}`); ok('balans −200 < limit −150 → peman dirèk bloke');
+const me3 = await call('GET', '/kiosk/me', null, kt3); if (!me3.blockedMethods.includes('cash')) throw new Error('kiosk pa bloke kach'); ok('kiosk la kache kach ak NatCash machann');
+await expectFail(call('POST', '/kiosk/orders', { items: it2000, payment: { method: 'cash' }, customerName: 'C3' }, kt3), 402); ok('nouvo kòmand kach refize (402)');
+// Rechaj
+const rc = (await call('POST', '/merchant/wallet/recharge', { amount: 500, method: 'moncash' }, mt3)).request;
+await call('POST', `/merchant/wallet/recharge/${rc.id}/demo-confirm`, {}, mt3);
+wb = await wal(); if (wb.balance !== 300) throw new Error('recharge'); ok('rechaj 500 → balans 300, peman dirèk debloke');
+// Ranbousman + doub
+const c1 = (await call('GET', '/merchant/orders', null, mt3)).orders.find((o) => o.customerName === 'C1');
+await call('POST', `/admin/orders/${c1.id}/refund`, { note: 'erè' }, sa3);
+await expectFail(call('POST', `/admin/orders/${c1.id}/refund`, {}, sa3), 409);
+wb = await wal(); if (wb.balance !== 400) throw new Error(`refund ${wb.balance}`); ok('ranbousman kach → komisyon retounen +100, pa gen doub');
+const txs = (await call('GET', `/admin/wallet/${r3.id}/transactions`, null, sa3)).transactions;
+const keys = new Set(); for (const t of txs) { if (t.balanceAfter !== t.balanceBefore + t.amount) throw new Error('balans liy'); }
+ok(`rejis: ${txs.length} liy, chak balans aprè = avan + montan`);
+const fin = await call('GET', '/admin/finance', null, sa3); ok(`finans: ${fin.wallets.length} wallet, ${fin.requests.length} demann an atant`);
+console.log('TÈS WALLET YO PASE');

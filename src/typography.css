@@ -1,0 +1,56 @@
+/* Tipografi ofisyèl tablo D-eat yo (Super Admin + Machann).
+   Montserrat: tit paj ak tit kat/seksyon SÈLMAN. Inter: tout lòt bagay. */
+:root:not(.x) {
+  --font-heading: 'Montserrat', system-ui, sans-serif;
+  --font-body: 'Inter', system-ui, sans-serif;
+  --text-primary: #1D2939;
+  --text-secondary: #667085;
+  --text-muted: #98A2B3;
+  --brand: #FF5500;
+  --brand-text: #CC4400;
+  /* varyab ekran yo itilize deja */
+  --font: var(--font-body);
+  --display: var(--font-body);
+  --serif: var(--font-body);
+  --ink: var(--text-primary);
+  --muted: var(--text-secondary);
+  --orange: var(--brand);
+  --orange-ink: var(--brand-text);
+}
+body {
+  font-family: var(--font-body);
+  color: var(--text-primary);
+  font-feature-settings: 'tnum' 1, 'cv11' 1;
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3, .title { font-family: var(--font-heading); }
+button, input, select, textarea { font-family: inherit; }
+.sa { --sa-ink: var(--text-primary); --sa-muted: var(--text-secondary); color: var(--text-primary); font-family: var(--font-body); }
+.me { --me-ink: var(--text-primary); --me-muted: var(--text-secondary); font-family: var(--font-body); }
+.me-modal, .me-toast, .sa-toast { font-family: var(--font-body); }
+
+/* Tit paj (h1): 28px / 700 / -0.02em / Montserrat */
+.sa-head h1, .m-head h1, .auth-side h1, .auth-main h2 {
+  font-family: var(--font-heading) !important; font-size: 28px !important; font-weight: 700 !important; letter-spacing: -0.02em !important; line-height: 1.15 !important;
+}
+.m-head h1 em, .auth-side h1 em { font-family: var(--font-heading) !important; font-style: normal; font-weight: 700; color: var(--text-secondary); }
+.auth-side h1 em { color: var(--brand); }
+
+/* Tit kat oswa seksyon (h2): 16px / 600 / normal / Montserrat */
+.sa-toolbar h2, .sa-detail-head h2, .sa-modal h2, .m-col-head h2, .me-modal-head h2, .sa-kiosk-text strong, .sa-tile strong, .me-info strong, .sa-box-label, .m-box-label {
+  font-family: var(--font-heading) !important; font-size: 16px !important; font-weight: 600 !important; letter-spacing: normal !important; text-transform: none !important; color: var(--text-primary);
+}
+
+/* Gwo chif KPI: 26px / 700 / -0.03em / Inter */
+.sa-stats strong, .m-fig strong, .m-kpi strong, .sa-code-card strong, .m-num, .m-table-tag strong {
+  font-family: var(--font-body) !important; font-size: 26px !important; font-weight: 700 !important; letter-spacing: -0.03em !important; line-height: 1 !important;
+}
+.m-kpi strong.m-neg { color: #C0281C; }
+.m-kpi strong.m-pos { color: var(--green); }
+
+/* Tout lòt tèks: Inter */
+.sa-nav button, .m-nav-label, .sa-table, .m-table, .sa-chip, .m-pill, .sa-field, .me-field, .me-tabs button, .me-btn, .sa-primary, .sa-dark, .sa-outline,
+.m-action, .m-pause, .m-chip, .m-sub, .m-items, .m-card-total strong, .me-price, .me-cat, .sa-info, .m-dl, .m-stat-label, .m-fig span, .sa-stats span,
+.m-count, .m-meta, .sa-resto, .auth-field strong, .auth-keypad button, .auth-input, .auth-submit, .m-side-avatar, .m-brand-word, .m-big-status, .sa-code-card span {
+  font-family: var(--font-body) !important;
+}

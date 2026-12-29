@@ -135,7 +135,7 @@ export default function Payment({ restaurant }) {
         <section className="pay-left">
           <h1>{t.howPay}</h1>
           <div className="method-list" role="radiogroup" aria-label={t.howPay}>
-            {METHODS.map((m) => (
+            {METHODS.filter((m) => !(restaurant?.blockedMethods || []).includes(m.id)).map((m) => (
               <button
                 type="button"
                 role="radio"

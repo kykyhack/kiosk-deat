@@ -38,7 +38,7 @@ export async function getRestaurant() {
   if (LIVE) {
     const b = await kioskApi.binding();
     if (!b) return sampleRestaurant;
-    return { ...sampleRestaurant, id: b.restaurant.id, name: b.restaurant.name, area: b.restaurant.zone, kioskId: b.kiosk.id, kioskLabel: b.kiosk.label };
+    return { ...sampleRestaurant, id: b.restaurant.id, name: b.restaurant.name, area: b.restaurant.zone, kioskId: b.kiosk.id, kioskLabel: b.kiosk.label, blockedMethods: b.blockedMethods || [] };
   }
   await wait(150);
   const b = getBinding();

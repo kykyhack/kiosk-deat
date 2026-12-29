@@ -5,6 +5,7 @@ import * as bus from '../services/orderBus.js';
 import { formatHTG } from '../i18n.js';
 import logo from '../assets/logo-deat.png';
 import MenuEditor from '../menu/MenuEditor.jsx';
+import FinancePage from '../finance/FinancePage.jsx';
 import { splitOrder, sumOrders } from '../services/commission.js';
 
 // ── Ikòn ─────────────────────────────────────────────
@@ -41,10 +42,10 @@ const NAV = [
   { id: 'menu', label: 'Meni / Store', Icon: IcMenu },
   { id: 'merchants', label: 'Machann', Icon: IcUsers },
   { id: 'customers', label: 'Kliyan', Icon: IcUser },
-  { id: 'sales', label: 'Lavant', Icon: IcChart },
+  { id: 'sales', label: 'Finans & Wallet', Icon: IcChart },
   { id: 'settings', label: 'Paramèt', Icon: IcGear },
 ];
-const TITLES = { dashboard: 'Tablo jeneral', orders: 'Kòmann yo', restaurants: 'Restoran', menu: 'Meni restoran', kiosks: 'Jesyon kiosk', merchants: 'Kont machann', customers: 'Kont kliyan', sales: 'Lavant', settings: 'Paramèt' };
+const TITLES = { dashboard: 'Tablo jeneral', orders: 'Kòmann yo', restaurants: 'Restoran', menu: 'Meni restoran', kiosks: 'Jesyon kiosk', merchants: 'Kont machann', customers: 'Kont kliyan', sales: 'Finans ak wallet', settings: 'Paramèt' };
 const fmtPhone = (p) => (p ? `+509 ${p.replace(/(\d{4})(?=\d)/, '$1 ')}` : '—');
 const fmtNum = (n) => Math.round(n).toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ');
 
@@ -170,7 +171,8 @@ function Console({ onLogout }) {
         {page === 'restaurants' && <RestaurantsPage {...ctx} />}
         {page === 'merchants' && <MerchantsPage {...ctx} />}
         {page === 'customers' && <CustomersPage {...ctx} />}
-        {(page === 'orders' || page === 'sales') && <OrdersPage {...ctx} />}
+        {page === 'orders' && <OrdersPage {...ctx} />}
+        {page === 'sales' && <FinancePage restaurants={data.restaurants} />}
         {page === 'settings' && <SettingsPage {...ctx} />}
         {page === 'menu' && (() => {
           const r = data.restaurants.find((x) => x.id === resto) || data.restaurants[0];
@@ -523,7 +525,7 @@ function Modal({ modal, data, close, refresh, say }) {
   const editing = modal.kiosk && modal.type === 'kiosk' ? modal.kiosk : null;
   const [form, setForm] = useState(() => {
     if (modal.type === 'kiosk') return { restaurantId: editing?.restaurantId || data.restaurants[0]?.id, label: editing?.label || `Kiosk ${String(data.kiosks.length + 1).padStart(2, '0')}`, place: editing?.place || '' };
-    if (modal.type === 'restaurant') { const r = modal.restaurant || {}; const fe = r.fees || {}; return { name: r.name || '', zone: r.zone || '', phone: r.phone || '', commissionPct: String(r.commissionPct ?? ''), moncash: String(fe.moncash ?? ''), natcash: String(fe.natcash ?? ''), card: String(fe.card ?? ''), cash: String(fe.cash ?? '') }; }
+    if (modal.type === 'restaurant') { const r = modal.restaurant || {}; const fe = r.fees || {}; const cr = r.channelRates || {}; const co = r.collectors || {}; return { name: r.name || '', zone: r.zone || '', phone: r.phone || '', commissionPct: String(r.commissionPct ?? ''), moncash: String(fe.moncash ?? ''), natcash: String(fe.natcash ?? ''), card: String(fe.card ?? ''), cash: String(fe.cash ?? ''), rKiosk: cr.kiosk == null ? '' : String(cr.kiosk), rApp: cr.app == null ? '' : String(cr.app), rOther: cr.other == null ? '' : String(cr.other), cCash: co.cash || 'merchant', cMoncash: co.moncash || 'deat', cNatcash: co.natcash || 'deat', cCard: co.card || 'deat', restrictDirect: r.restrictDirect !== false, minWithdrawal: String(r.minWithdrawal ?? 500) }; }
     if (modal.type === 'merchant') return { restaurantId: data.restaurants[0]?.id, name: '', phone: '', role: 'owner' };
     return {};
   });
@@ -589,11 +591,32 @@ function Modal({ modal, data, close, refresh, say }) {
               <label key={k} className="sa-field"><span>{l}</span><input value={form[k]} onChange={set(k)} placeholder="0" inputMode="decimal" /></label>
             ))}
           </div>
+          <span className="sa-fee-title">Komisyon pa kanal lavant (%) · kite vid pou itilize pousantaj jeneral la</span>
+          <div className="sa-fee-grid three">
+            {[['rKiosk', 'Kiosk'], ['rApp', 'App D-eat'], ['rOther', 'Lòt kanal']].map(([k, l]) => (
+              <label key={k} className="sa-field"><span>{l}</span><input value={form[k]} onChange={set(k)} placeholder={form.commissionPct || '0'} inputMode="decimal" /></label>
+            ))}
+          </div>
+          <span className="sa-fee-title">Kiyès ki resevwa lajan an pou chak metòd</span>
+          <div className="sa-fee-grid">
+            {[['cCash', 'Kach'], ['cMoncash', 'MonCash'], ['cNatcash', 'NatCash'], ['cCard', 'Kat']].map(([k, l]) => (
+              <label key={k} className="sa-field"><span>{l}</span>
+                <select value={form[k]} onChange={set(k)}><option value="deat">D-eat</option><option value="merchant">Machann</option></select>
+              </label>
+            ))}
+          </div>
+          <div className="sa-fee-grid three">
+            <label className="sa-field"><span>Retrè minimòm (HTG)</span><input value={form.minWithdrawal} onChange={set('minWithdrawal')} inputMode="numeric" /></label>
+            <label className="sa-check"><input type="checkbox" checked={form.restrictDirect} onChange={(e) => setForm((f) => ({ ...f, restrictDirect: e.target.checked }))} />Bloke peman dirèk machann lè limit kredi a rive</label>
+          </div>
           <p className="sa-fee-hint">Egzanp: yon kòmand 1 000 HTG ak {Number(form.commissionPct) || 0}% komisyon → D-eat jwenn {fmtNum(1000 * (Number(form.commissionPct) || 0) / 100)} HTG.</p>
         </div>
         <button type="button" className="sa-primary wide" disabled={!ok} onClick={async () => {
           const num = (v) => Math.max(0, Math.min(100, Number(String(v).replace(',', '.')) || 0));
-          const payload = { name: form.name.trim(), zone: form.zone.trim(), phone: form.phone.replace(/\D/g, ''), commissionPct: num(form.commissionPct), fees: { moncash: num(form.moncash), natcash: num(form.natcash), card: num(form.card), cash: num(form.cash) } };
+          const opt = (v) => (String(v).trim() === '' ? null : num(v));
+          const payload = { name: form.name.trim(), zone: form.zone.trim(), phone: form.phone.replace(/\D/g, ''), commissionPct: num(form.commissionPct), fees: { moncash: num(form.moncash), natcash: num(form.natcash), card: num(form.card), cash: num(form.cash) },
+            channelRates: { kiosk: opt(form.rKiosk), app: opt(form.rApp), other: opt(form.rOther) }, collectors: { cash: form.cCash, moncash: form.cMoncash, natcash: form.cNatcash, card: form.cCard },
+            restrictDirect: form.restrictDirect, minWithdrawal: Math.max(0, Math.round(Number(form.minWithdrawal) || 0)) };
           if (modal.restaurant) await api.updateRestaurant(modal.restaurant.id, payload);
           else await api.addRestaurant(payload);
           refresh(); close(); say('Restoran an anrejistre.');

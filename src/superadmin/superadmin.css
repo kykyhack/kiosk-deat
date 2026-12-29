@@ -170,3 +170,7 @@ html:not(.x) { font-size: min(calc(100vw / 96), calc(100vh / 60)); }
 .sa-fee-hint { margin: 0; font-size: 0.82rem; color: var(--sa-muted); }
 .sa-com { color: var(--orange); }
 .sa-modal { max-height: calc(100vh - 2rem); overflow-y: auto; }
+.sa-fee-grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sa-check { display: flex; align-items: center; gap: 0.5rem; font-size: 0.9rem; grid-column: span 2; }
+.sa-modal { width: 44rem; }
+.sa-main > .fc { margin-right: -0.5rem; padding-right: 0.5rem; }
