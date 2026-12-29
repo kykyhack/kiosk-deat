@@ -27,9 +27,9 @@ const MONTHS = ['Jan', 'Fev', 'Mas', 'Avr', 'Me', 'Jen', 'Jiy', 'Out', 'Sep', 'O
 const METHOD = { moncash: 'MonCash', natcash: 'NatCash', card: 'Kat debi', cash: 'Kach' };
 
 const COLUMNS = [
-  { status: 'new', title: 'Nouvo kòmann', tone: 'new' },
-  { status: 'preparing', title: 'An preparasyon', tone: 'prep' },
-  { status: 'ready', title: 'Pare pou remèt', tone: 'ready' },
+  { status: 'new', title: 'Nouvo', tone: 'new', empty: 'Okenn nouvo kòmann.' },
+  { status: 'preparing', title: 'Nan kizin', tone: 'prep', empty: 'Kizin nan lib.' },
+  { status: 'ready', title: 'Pare pou remèt', tone: 'ready', empty: 'Anyen pa ap tann.' },
 ];
 
 const NAV = [
@@ -80,7 +80,7 @@ export default function MerchantApp() {
   const known = useRef(new Set(orders.map((o) => o.id)));
 
   useEffect(() => { connector.getRestaurant().then(setRestaurant); }, []);
-  useEffect(() => { const id = setInterval(() => setNow(Date.now()), 15000); return () => clearInterval(id); }, []);
+  useEffect(() => { const id = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(id); }, []);
 
   // Nouvo kòmand ki soti nan kiosk kliyan an.
   useEffect(() => bus.subscribe((type) => {
@@ -141,6 +141,7 @@ export default function MerchantApp() {
   const todays = orders.filter((o) => o.createdAt >= startOfDay);
   const paidToday = todays.filter((o) => o.status !== 'unpaid');
   const salesToday = paidToday.reduce((s, o) => s + o.total, 0);
+  const clock = `${String(today.getHours()).padStart(2, '0')}:${String(today.getMinutes()).padStart(2, '0')}`;
   const dateLabel = `${DAYS[today.getDay()]} ${today.getDate()} ${MONTHS[today.getMonth()]} ${today.getFullYear()}`;
   const hasDemo = orders.some((o) => o.demo);
   const initials = (restaurant?.name || 'RL').replace(/[^A-Za-zÀ-ÿ ]/g, '').split(' ').filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || 'RL';
@@ -150,55 +151,48 @@ export default function MerchantApp() {
       <aside className="m-side">
         <div className="m-brand">
           <span className="m-brand-word"><span>D-</span>eat</span>
-          <span className="m-brand-tag">MACHANN</span>
         </div>
         <nav className="m-nav" aria-label="Meni tablo">
           {NAV.map(({ id, label, Icon }) => (
             <button type="button" key={id} className={`m-nav-item ${page === id ? 'on' : ''}`} aria-current={page === id ? 'page' : undefined} onClick={() => setPage(id)}>
-              <Icon size={22} />
-              <span>{label}</span>
+              <Icon size={24} w={1.7} />
+              <span className="m-nav-label">{label}</span>
               {id === 'orders' && counts.new > 0 && <span className="m-nav-badge">{counts.new}</span>}
             </button>
           ))}
         </nav>
-        <div className="m-side-foot">
-          <span className="m-store"><IconStore size={20} /></span>
-          <span className="m-store-text"><strong>{restaurant?.name || '…'}</strong><span>{restaurant?.kioskLabel}</span></span>
-        </div>
+        <button type="button" className={`m-side-live ${paused ? 'paused' : ''}`} onClick={togglePause} aria-label={paused ? 'Relanse kiosk la' : 'Mete kiosk la an poz'}>
+          <i aria-hidden="true" />
+          <span>{paused ? 'Poz' : 'An liy'}</span>
+        </button>
       </aside>
 
       <main className="m-main">
         <header className="m-head">
           <div className="m-head-left">
-            <h1>{page === 'orders' ? 'Kòmann an dirèk' : page === 'menu' ? 'Meni' : page === 'sales' ? 'Lavant' : 'Kiosk'}</h1>
-            <span className={`m-status ${paused ? 'paused' : 'live'}`}>
-              <i aria-hidden="true" />{paused ? 'Kiosk an poz' : 'Kiosk konekte'}
-            </span>
-            {hasDemo && <span className="m-demo">Done egzanp</span>}
+            <h1>{page === 'orders' ? 'Kòmann an dirèk' : page === 'menu' ? 'Meni' : page === 'sales' ? 'Lavant jodi a' : 'Kiosk'}{hasDemo && <span className="m-demo">Demo</span>}</h1>
+            <p className="m-meta">
+              <span>{restaurant?.name || '…'}</span>
+              <span>{dateLabel}</span>
+              <span>{clock}</span>
+            </p>
           </div>
-          <div className="m-head-right">
-            <span className="m-date"><IconCalendar size={20} />{dateLabel}</span>
-            <button type="button" className="m-icon-btn" aria-label={`${counts.new} nouvo kòmann`} onClick={() => setPage('orders')}>
-              <IconBell size={22} />
-              {counts.new > 0 && <span className="m-dot" />}
-            </button>
-            <span className="m-avatar" aria-hidden="true">{initials}</span>
-          </div>
+          {page === 'orders' && (
+            <div className="m-figures" aria-label="Rezime">
+              <Figure label="Nouvo" value={counts.new} accent />
+              <Figure label="Nan kizin" value={counts.preparing} />
+              <Figure label="Pare" value={counts.ready} />
+              <Figure label="Lavant (HTG)" value={formatHTG(salesToday).replace(' HTG', '')} wide />
+              <button type="button" className={`m-pause ${paused ? 'resume' : ''}`} onClick={togglePause}>
+                {paused ? <IconPlay size={18} /> : <IconPause size={18} />}
+                <span>{paused ? 'Relanse kiosk la' : 'Poz kiosk la'}</span>
+              </button>
+            </div>
+          )}
         </header>
 
         {page === 'orders' && (
           <>
-            <section className="m-stats" aria-label="Rezime">
-              <Stat tone="new" Icon={IconBag} label="Nouvo" value={String(counts.new).padStart(2, '0')} />
-              <Stat tone="prep" Icon={IconChef} label="An preparasyon" value={String(counts.preparing).padStart(2, '0')} />
-              <Stat tone="ready" Icon={IconCheck} label="Pare" value={String(counts.ready).padStart(2, '0')} />
-              <Stat tone="sales" Icon={IconChart} label="Lavant jodi a" value={formatHTG(salesToday).replace(' HTG', '')} unit="HTG" />
-              <button type="button" className={`m-pause ${paused ? 'resume' : ''}`} onClick={togglePause}>
-                {paused ? <IconPlay size={20} /> : <IconPause size={20} />}
-                {paused ? 'Relanse kiosk la' : 'Poz kiosk la'}
-              </button>
-            </section>
-
             <section className="m-board">
               {COLUMNS.map((col) => {
                 const list = orders.filter((o) => o.status === col.status || (col.status === 'new' && o.status === 'unpaid')).sort((a, b) => (a.status === 'unpaid' ? 0 : 1) - (b.status === 'unpaid' ? 0 : 1) || a.createdAt - b.createdAt);
@@ -206,10 +200,10 @@ export default function MerchantApp() {
                   <div key={col.status} className={`m-col tone-${col.tone}`}>
                     <div className="m-col-head">
                       <h2>{col.title}</h2>
-                      <span className="m-count">{String(list.length).padStart(2, '0')}</span>
+                      <span className="m-count">{list.length}</span>
                     </div>
                     <div className="m-col-list">
-                      {list.length === 0 && <p className="m-empty">Pa gen kòmann la a pou kounye a.</p>}
+                      {list.length === 0 && <p className="m-empty">{col.empty}</p>}
                       {list.map((o) => (
                         <OrderCard key={o.id} o={o} now={now} fresh={fresh.has(o.id)} onAdvance={() => advance(o)} onPrint={() => print(o)} />
                       ))}
@@ -225,7 +219,6 @@ export default function MerchantApp() {
         {page === 'sales' && <SalesPage orders={paidToday} unpaid={todays.length - paidToday.length} />}
         {page === 'kiosk' && <KioskPage paused={paused} onToggle={togglePause} onReset={resetDemo} restaurant={restaurant} />}
 
-        <footer className="m-foot"><IconClock size={16} />Kòmann yo mete tèt yo ajou poukont yo.</footer>
       </main>
 
       {printing && <Ticket o={printing} restaurant={restaurant} />}
@@ -233,54 +226,60 @@ export default function MerchantApp() {
   );
 }
 
-function Stat({ tone, Icon, label, value, unit }) {
+function Figure({ label, value, accent, wide }) {
   return (
-    <div className={`m-stat tone-${tone}`}>
-      <span className="m-stat-icon"><Icon size={24} /></span>
-      <span className="m-stat-text">
-        <span className="m-stat-label">{label}</span>
-        <span className="m-stat-value">{value}{unit && <small>{unit}</small>}</span>
-      </span>
+    <div className={`m-fig ${accent ? 'accent' : ''} ${wide ? 'wide' : ''}`}>
+      <strong>{typeof value === 'number' ? String(value).padStart(2, '0') : value}</strong>
+      <span>{label}</span>
     </div>
   );
 }
 
+function elapsed(t, now) {
+  const sec = Math.max(0, Math.floor((now - t) / 1000));
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+}
+
 function OrderCard({ o, now, fresh, onAdvance, onPrint }) {
   const mins = minutesSince(o.createdAt, now);
-  const late = o.status !== 'ready' && mins >= 15;
   const unpaid = o.status === 'unpaid';
+  const level = o.status === 'ready' ? 'ok' : mins >= 15 ? 'late' : mins >= 8 ? 'warn' : 'ok';
+  const pct = Math.min(100, ((now - o.createdAt) / (15 * 60000)) * 100);
   const action = unpaid ? 'Kach resevwa' : o.status === 'new' ? 'Aksepte' : o.status === 'preparing' ? 'Make pare' : 'Remèt kòmann';
+  const count = o.items.reduce((n, it) => n + it.qty, 0);
   return (
-    <article className={`m-card ${fresh ? 'fresh' : ''} ${unpaid ? 'unpaid' : ''}`}>
-      <div className="m-card-top">
-        <span className="m-num">{o.number}</span>
-        <span className={`m-timer ${late ? 'late' : ''}`}><IconClock size={15} />{mins} min</span>
-        <button type="button" className="m-print" onClick={onPrint} aria-label={`Enprime tikè ${o.number}`}><IconPrinter size={19} /></button>
-      </div>
-      <div className="m-chips">
-        <span className="m-chip">
-          {o.type === 'sou_plas' ? <IconUtensils size={15} /> : <IconBag size={15} />}
-          {o.type === 'sou_plas' ? 'Sou plas' : 'Pou pote ale'}
-        </span>
-        {o.table && <span className="m-chip strong"><IconPin size={14} />Tab {o.table}</span>}
-        <span className="m-name">{o.customerName}</span>
+    <article className={`m-card s-${o.status} lv-${level} ${fresh ? 'fresh' : ''}`}>
+      {unpaid && <div className="m-due-band">Kach · ap tann peman nan kès la</div>}
+      <header className="m-card-head">
+        <div className="m-card-id">
+          <span className="m-num">{o.number}</span>
+          <span className="m-sub">
+            {o.type === 'sou_plas' ? 'Sou plas' : 'Pou pote ale'} · {o.customerName}
+          </span>
+        </div>
+        {o.table
+          ? <div className="m-table-tag"><span>Tab</span><strong>{o.table.replace('D-', '')}</strong></div>
+          : <div className="m-table-tag go"><IconBag size={20} /></div>}
+      </header>
+      <div className="m-time">
+        <span className="m-clock"><IconClock size={14} />{elapsed(o.createdAt, now)}</span>
+        <span className="m-bar"><i style={{ width: `${o.status === 'ready' ? 100 : pct}%` }} /></span>
+        <button type="button" className="m-print" onClick={onPrint} aria-label={`Enprime tikè ${o.number}`}><IconPrinter size={17} /></button>
       </div>
       <ul className="m-items">
         {o.items.map((it, i) => (
           <li key={i}>
-            <span className="m-qty">{it.qty} ×</span>
+            <span className="m-qty">{it.qty}</span>
             <span className="m-item-text"><strong>{it.name}</strong>{it.detail && <span>{it.detail}</span>}</span>
           </li>
         ))}
       </ul>
+      <div className="m-perf" aria-hidden="true" />
       <div className="m-card-total">
-        <span>Total</span>
+        <span className="m-count-items">{count} atik</span>
+        <span className="m-method">{unpaid ? 'Poko peye' : METHOD[o.payment?.method] || 'Peye'}</span>
         <strong>{formatHTG(o.total)}</strong>
-        {unpaid
-          ? <span className="m-paid due">Kach · poko peye</span>
-          : <span className="m-paid"><IconCheck size={13} w={3} />{METHOD[o.payment?.method] || 'Peye'}</span>}
       </div>
-      {unpaid && <p className="m-due-note">Kliyan an ap peye nan kès la. Pa prepare l anvan lajan an resevwa.</p>}
       <button type="button" className={`m-action a-${o.status}`} onClick={onAdvance}>{action}</button>
     </article>
   );
@@ -356,7 +355,7 @@ function SalesPage({ orders, unpaid }) {
                   <td>{o.customerName}</td>
                   <td>{o.type === 'sou_plas' ? `Sou plas${o.table ? ' · ' + o.table : ''}` : 'Pou pote ale'}</td>
                   <td>{METHOD[o.payment?.method]}</td>
-                  <td><span className={`m-pill s-${o.status}`}>{{ new: 'Nouvo', preparing: 'An preparasyon', ready: 'Pare', done: 'Remèt' }[o.status]}</span></td>
+                  <td><span className={`m-pill s-${o.status}`}>{{ new: 'Nouvo', preparing: 'Nan kizin', ready: 'Pare', done: 'Remèt' }[o.status]}</span></td>
                   <td className="num"><strong>{formatHTG(o.total)}</strong></td>
                 </tr>
               );
