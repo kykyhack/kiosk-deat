@@ -1,13 +1,6 @@
 /* Kiosk D-eat: konsepsyon pou ekran orizontal 1280×800.
    1rem = 16px sou 1280×800; tout bagay grandi oswa rapetise ak ekran an. */
 
-/* Gotham se yon polis ki gen lisans (Hoefler&Co), li pa sou Google Fonts.
-   Li chaje si li enstale sou tablèt la. Pou mete l sou sit la, mete fichye woff2
-   ki gen lisans yo nan public/fonts/ epi ajoute url('./fonts/...') nan src yo. */
-@font-face { font-family: 'Gotham'; font-weight: 400; font-display: swap; src: local('Gotham Book'), local('Gotham-Book'); }
-@font-face { font-family: 'Gotham'; font-weight: 500; font-display: swap; src: local('Gotham Medium'), local('Gotham-Medium'); }
-@font-face { font-family: 'Gotham'; font-weight: 700; font-display: swap; src: local('Gotham Bold'), local('Gotham-Bold'); }
-@font-face { font-family: 'Gotham'; font-weight: 800; font-display: swap; src: local('Gotham Black'), local('Gotham-Black'); }
 
 :root {
   --orange: #FF5500;
@@ -24,9 +17,9 @@
   --green: #1F7A4D;
   --red: #B42318;
   --hero: #2A1E1A;
-  /* Gotham pou tèks yo, Montserrat pou tit yo. Si Gotham pa disponib, tout bagay tonbe sou Montserrat. */
-  --font: 'Gotham', 'Montserrat', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-display: 'Montserrat', 'Gotham', system-ui, sans-serif;
+  /* Menm polis ak espas machann nan: Inter pou tèks yo, Montserrat pou tit yo. */
+  --font: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Montserrat', system-ui, sans-serif;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -43,6 +36,8 @@ body {
   background: var(--ground);
   color: var(--ink);
   font-family: var(--font);
+  font-feature-settings: 'tnum' 1, 'cv11' 1;
+  -webkit-font-smoothing: antialiased;
   overflow: hidden;
   user-select: none;
   -webkit-user-select: none;
