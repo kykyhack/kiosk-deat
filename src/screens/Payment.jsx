@@ -214,7 +214,7 @@ export default function Payment({ restaurant }) {
                 <input
                   id="phone"
                   className="phone-input"
-                  inputMode="numeric"
+                  inputMode="none"
                   placeholder={t.phoneDigits}
                   value={formattedPhone}
                   onChange={(e) => { setError(''); setPhone(e.target.value.replace(/\D/g, '').slice(0, 8)); }}

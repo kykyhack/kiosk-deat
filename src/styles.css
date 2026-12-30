@@ -25,7 +25,7 @@
 *, *::before, *::after { box-sizing: border-box; }
 
 html {
-  font-size: min(calc(100vw / 80), calc(100vh / 50));
+  font-size: min(calc(var(--kiosk-w, 100vw) / 80), calc(var(--kiosk-h, 100vh) / 50));
   -webkit-text-size-adjust: 100%;
 }
 
@@ -62,7 +62,7 @@ button:disabled { cursor: default; }
   inset: 0;
   width: 100vw;
   height: 100vh;
-  height: 100dvh;
+  height: var(--kiosk-h, 100dvh);
   overflow: hidden;
   background: var(--ground);
 }
