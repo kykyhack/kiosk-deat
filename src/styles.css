@@ -933,3 +933,35 @@ button.chip-accent { height: 3rem; font-size: 1rem; padding: 0 1.25rem; }
 .pay-badge { gap: 0.5rem; }
 .powered { display: inline-flex; align-items: center; gap: 0.5rem; }
 .powered-logo { height: 1.9rem; width: auto; display: block; }
+
+/* Konfimasyon: "Peman reyisi" + fich la */
+.pay-success { display: inline-flex; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem; padding: 0.45rem 0.9rem; border-radius: 99rem; background: #ECFDF3; color: #067647; font-weight: 700; font-size: 1rem; box-shadow: inset 0 0 0 1px rgba(18, 183, 106, 0.25); }
+.pay-success::before { content: ''; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: #12B76A; }
+.receipt-card { padding: 0; overflow: hidden; display: flex; flex-direction: column; min-height: 0; flex: 0 1 auto; }
+.receipt-head { display: flex; align-items: baseline; gap: 0.9rem; padding: 1rem 1.5rem; background: #FFF6F0; border-bottom: 1px dashed #F5C9AE; }
+.receipt-head span { font-size: 0.85rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #CC4400; }
+.receipt-head strong { font-family: var(--font-display); font-size: 1.5rem; letter-spacing: -0.02em; }
+.receipt-head em { margin-left: auto; font-style: normal; color: var(--muted); font-size: 0.95rem; }
+.receipt-lines { padding: 0.25rem 1.5rem; overflow: auto; max-height: 11rem; }
+.receipt-line { display: flex; justify-content: space-between; gap: 1rem; padding: 0.6rem 0; border-bottom: 1px solid #F2F4F7; font-size: 1.05rem; }
+.receipt-line:last-child { border-bottom: 0; }
+.receipt-line small { display: block; color: var(--muted); font-size: 0.9rem; margin-top: 0.15rem; }
+.receipt-line > span:last-child { white-space: nowrap; font-weight: 600; }
+.receipt-total { display: flex; justify-content: space-between; align-items: center; padding: 0.85rem 1.5rem; border-top: 1px dashed #EAECF0; background: #FCFCFD; }
+.receipt-total span { color: var(--muted); }
+.receipt-total strong { font-size: 1.4rem; }
+.receipt-pay { display: flex; align-items: center; gap: 0.75rem; padding: 0.75rem 1.5rem; border-top: 1px solid #F2F4F7; }
+.receipt-pay img { width: 2.2rem; height: 2.2rem; border-radius: 0.55rem; }
+.receipt-pay span { flex: 1; font-weight: 600; }
+.receipt-pay small { display: block; font-weight: 400; color: #98A2B3; font-size: 0.85rem; }
+.receipt-pay em { font-style: normal; font-size: 0.85rem; font-weight: 700; color: #067647; background: #ECFDF3; border-radius: 99rem; padding: 0.3rem 0.75rem; }
+.pay-success { font-size: 1.15rem; padding: 0.55rem 1.1rem 0.55rem 0.8rem; }
+.pay-success::before { display: none; }
+.pay-success svg { width: 1.6rem; height: 1.6rem; padding: 0.3rem; border-radius: 50%; background: #12B76A; color: #fff; box-sizing: border-box; }
+.confirm-right > * { flex-shrink: 0; }
+.confirm-right .receipt-card { flex-shrink: 1; }
+.receipt-lines { max-height: 8.5rem; }
+.confirm-right h1 { font-size: 2.6rem; margin-bottom: 0.5rem; }
+.confirm-right .sms-card { padding: 1.1rem 1.4rem; gap: 0.6rem; }
+.confirm-right .receipt-lines { flex: 0 0 auto; }
+.receipt-pay { padding: 0.55rem 1.5rem; } .receipt-total { padding: 0.65rem 1.5rem; } .receipt-head { padding: 0.8rem 1.5rem; }

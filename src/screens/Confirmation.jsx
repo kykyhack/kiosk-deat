@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useOrder } from '../state/OrderContext.jsx';
 import { IconCheck, IconCash } from '../components/Icons.jsx';
+import logoMoncash from '../assets/pay/moncash.png';
 import { formatHTG } from '../i18n.js';
 import * as connector from '../services/connector.js';
 
@@ -47,7 +48,7 @@ export default function Confirmation() {
       </section>
 
       <section className="confirm-right">
-        <div className={`check-badge ${r.cash ? 'cash' : ''}`}>{r.cash ? <IconCash size={50} width={2.2} /> : <IconCheck size={50} width={2.6} />}</div>
+        {r.cash && <div className="check-badge cash"><IconCash size={50} width={2.2} /></div>}
         <div>
           {r.cash ? (
             <>
@@ -56,6 +57,7 @@ export default function Confirmation() {
             </>
           ) : (
             <>
+              <span className="pay-success"><IconCheck size={18} width={3} />{t.paySuccess}</span>
               <h1>{t.thanks1}<br />{t.thanks2}</h1>
               <p className="muted">{t.paidWith(r.methodLabel, formatHTG(r.total))}</p>
             </>
@@ -82,6 +84,30 @@ export default function Confirmation() {
             </>
           )}
         </div>
+
+        {!r.cash && r.items?.length > 0 && (
+          <div className="card receipt-card">
+            <div className="receipt-head">
+              <span>{t.receipt}</span>
+              <strong>{r.orderNumber}</strong>
+              <em>{new Date(r.createdAt || Date.now()).toLocaleString(t.locale || 'fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</em>
+            </div>
+            <div className="receipt-lines">
+              {r.items.map((it, i) => (
+                <div className="receipt-line" key={i}>
+                  <span><b>{it.qty}×</b> {it.name}{it.detail ? <small>{it.detail}</small> : null}</span>
+                  <span>{formatHTG(it.unitPrice * it.qty)}</span>
+                </div>
+              ))}
+            </div>
+            <div className="receipt-total"><span>{t.total}</span><strong>{formatHTG(r.total)}</strong></div>
+            <div className="receipt-pay">
+              {r.method === 'moncash' && <img src={logoMoncash} alt="" />}
+              <span>{r.methodLabel}{r.paymentRef ? <small>Ref. {r.paymentRef}</small> : null}</span>
+              <em>{t.paidBadge}</em>
+            </div>
+          </div>
+        )}
 
         <div className="confirm-foot">
           <button type="button" className="btn btn-outline btn-lg" onClick={actions.reset}>{t.done}</button>

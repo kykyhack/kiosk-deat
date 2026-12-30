@@ -1,3 +1,5 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 // Tout wout API yo: /api/auth, /api/kiosk, /api/merchant, /api/admin.
 import express from 'express';
 import bcrypt from 'bcryptjs';
@@ -254,14 +256,72 @@ export default function routes(cfg) {
     res.json({ received: true });
   }));
 
-  // Paj MonCash la voye kliyan an la apre peman an (sou telefòn li).
+  // Paj MonCash la voye kliyan an la apre peman an (sou telefòn li): "Peman reyisi" + tout fich la.
+  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const htg = (n) => `${Number(n || 0).toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ')} HTG`;
+  const when = (ms) => new Date(Number(ms) || Date.now()).toLocaleString('fr-FR', { timeZone: 'America/Port-au-Prince', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const brandDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../assets');
+  r.get('/pay/brand/:f', (req, res) => {
+    const f = { 'deat.png': 'logo-deat.png', 'moncash.png': 'moncash.png' }[req.params.f];
+    if (!f) return res.status(404).end();
+    res.set('Cache-Control', 'public, max-age=86400').sendFile(path.join(brandDir, f));
+  });
   r.get('/pay/return', wrap(async (req, res) => {
     const p = req.query.p ? await one('SELECT * FROM payments WHERE id = ?', [String(req.query.p)]) : null;
     const status = p ? await checkBazik(p, true) : 'failed';
     const ok = status === 'paid';
-    res.set('Content-Type', 'text/html; charset=utf-8').send(`<!doctype html><html lang="ht"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>D-eat</title>
-<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:Inter,system-ui,sans-serif;background:#F7F6F3;color:#1D2939}main{background:#fff;border-radius:24px;padding:40px 28px;max-width:360px;margin:20px;text-align:center;border:1px solid #EAECF0}b{display:block;font-size:56px;line-height:1;margin-bottom:16px;color:${ok ? '#12B76A' : status === 'pending' ? '#FF5500' : '#F04438'}}h1{font-size:22px;margin:0 0 8px}p{color:#667085;margin:0;line-height:1.5}</style></head>
-<body><main><b>${ok ? '✓' : status === 'pending' ? '…' : '×'}</b><h1>${ok ? 'Peman an pase!' : status === 'pending' ? 'N ap tann konfimasyon' : 'Peman an pa pase'}</h1><p>${ok ? 'Retounen sou kiosk la, kòmand ou a ap parèt.' : status === 'pending' ? 'Gade ekran kiosk la, l ap mete l ajou poukont li.' : 'Retounen sou kiosk la pou eseye ankò.'}</p></main></body></html>`);
+    const order = ok && p ? await one('SELECT * FROM orders WHERE payment_id = ? LIMIT 1', [p.id]) : null;
+    const rest = p ? await one('SELECT name FROM restaurants WHERE id = ?', [p.restaurant_id]) : null;
+    const waitingReceipt = ok && !order && Date.now() - Number(p.created_at) < 15 * 60 * 1000;
+    let items = [];
+    try { items = order ? (typeof order.items === 'string' ? JSON.parse(order.items) : order.items) || [] : []; } catch { items = []; }
+    const rows = items.map((it) => `<div class="row"><div><b>${esc(it.qty)}× ${esc(it.name)}</b>${it.detail ? `<small>${esc(it.detail)}</small>` : ''}</div><span>${htg(it.unitPrice * it.qty)}</span></div>`).join('');
+    const typeLabel = order ? (order.type === 'pou_pote_ale' ? 'Pou pote ale' : `Sou plas${order.table_label ? ` · Tab ${esc(order.table_label)}` : ''}`) : '';
+    const head = ok
+      ? `<div class="ok"><i>✓</i></div><h1>Peman reyisi!</h1><p class="sub">${htg(p.amount)} peye ak MonCash</p>`
+      : status === 'pending'
+        ? `<div class="wait"><i>…</i></div><h1>N ap tann konfimasyon</h1><p class="sub">Gade ekran kiosk la, l ap mete l ajou poukont li.</p>`
+        : `<div class="ko"><i>×</i></div><h1>Peman an pa pase</h1><p class="sub">Retounen sou kiosk la pou eseye ankò.</p>`;
+    const receipt = order ? `
+      <section class="ticket">
+        <div class="t-top"><span>Fich</span><strong>${esc(order.number)}</strong></div>
+        <div class="meta">
+          <div><span>Restoran</span><b>${esc(rest?.name || '')}</b></div>
+          <div><span>Kliyan</span><b>${esc(order.customer_name)}</b></div>
+          <div><span>Kòmand</span><b>${typeLabel}</b></div>
+          <div><span>Dat</span><b>${when(order.created_at)}</b></div>
+        </div>
+        <div class="items">${rows}</div>
+        <div class="total"><span>Total</span><strong>${htg(order.total)}</strong></div>
+        <div class="pay"><img src="/api/pay/brand/moncash.png" alt=""><div><b>MonCash</b><small>Ref. ${esc(p.provider_ref || p.id)}</small></div><em>Peye</em></div>
+      </section>
+      <p class="hint">Montre fich sa a nan kès la si yo mande w li. N ap rele <b>${esc(order.customer_name)}</b> lè manje a pare.</p>
+      <button onclick="window.print()">Sove / enprime fich la</button>`
+      : waitingReceipt ? `<section class="ticket loading"><span class="spin"></span><p>N ap prepare fich ou…</p></section>` : '';
+    res.set('Content-Security-Policy', "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src-attr 'unsafe-inline'; base-uri 'none'; form-action 'none'");
+    res.set('Content-Type', 'text/html; charset=utf-8').send(`<!doctype html><html lang="ht"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${ok ? 'Peman reyisi' : 'Peman'} · D-eat</title>${waitingReceipt || status === 'pending' ? '<meta http-equiv="refresh" content="2">' : ''}
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;font-family:Inter,system-ui,-apple-system,sans-serif;background:#F7F6F3;color:#1D2939;display:flex;justify-content:center;padding:28px 16px 40px}
+main{width:100%;max-width:420px;text-align:center}.brand{height:40px;margin:0 auto 26px;display:block}
+.ok,.wait,.ko{width:76px;height:76px;border-radius:50%;margin:0 auto 18px;display:flex;align-items:center;justify-content:center;font-style:normal}
+.ok{background:#12B76A;box-shadow:0 10px 30px rgba(18,183,106,.35)}.wait{background:#FF5500}.ko{background:#F04438}
+.ok i,.wait i,.ko i{color:#fff;font-size:38px;font-weight:800;font-style:normal;line-height:1}
+h1{font-family:Montserrat,Inter,sans-serif;font-size:28px;letter-spacing:-.02em;margin:0 0 6px}.sub{margin:0 0 24px;color:#667085;font-size:16px}
+.ticket{background:#fff;border-radius:22px;border:1px solid #EAECF0;text-align:left;overflow:hidden;box-shadow:0 12px 32px rgba(16,24,40,.06)}
+.t-top{display:flex;justify-content:space-between;align-items:center;padding:18px 20px;background:#FFF6F0;border-bottom:1px dashed #F5C9AE}
+.t-top span{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:#CC4400;font-weight:700}.t-top strong{font-family:Montserrat,Inter,sans-serif;font-size:26px;letter-spacing:-.02em}
+.meta{display:grid;grid-template-columns:1fr 1fr;gap:12px 16px;padding:16px 20px;border-bottom:1px solid #F2F4F7}.meta span{display:block;font-size:12px;color:#98A2B3;margin-bottom:2px}.meta b{font-size:14px;font-weight:600}
+.items{padding:6px 20px}.row{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid #F2F4F7;font-variant-numeric:tabular-nums}.row:last-child{border-bottom:0}
+.row b{font-weight:600;font-size:15px}.row small{display:block;color:#667085;font-size:13px;margin-top:2px}.row span{white-space:nowrap;font-weight:600}
+.total{display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-top:1px dashed #EAECF0;background:#FCFCFD}.total span{color:#667085}.total strong{font-size:22px;font-variant-numeric:tabular-nums}
+.pay{display:flex;align-items:center;gap:12px;padding:14px 20px;border-top:1px solid #F2F4F7}.pay img{width:36px;height:36px;border-radius:9px}.pay div{flex:1}.pay b{display:block;font-size:14px}.pay small{color:#98A2B3;font-size:12px;word-break:break-all}
+.pay em{font-style:normal;font-size:12px;font-weight:700;color:#067647;background:#ECFDF3;border-radius:99px;padding:5px 10px}
+.hint{color:#667085;font-size:14px;line-height:1.5;margin:18px 6px}
+button{width:100%;height:50px;border-radius:14px;border:1px solid #D0D5DD;background:#fff;font:600 15px Inter,system-ui,sans-serif;color:#1D2939}
+.loading{display:flex;flex-direction:column;align-items:center;padding:32px}.loading p{color:#667085;margin:12px 0 0}
+.spin{width:28px;height:28px;border-radius:50%;border:3px solid #FFE1CF;border-top-color:#FF5500;animation:s 1s linear infinite}@keyframes s{to{transform:rotate(360deg)}}
+@media print{body{background:#fff;padding:0}button,.hint{display:none}.ticket{box-shadow:none}}
+</style></head><body><main><img class="brand" src="/api/pay/brand/deat.png" alt="D-eat">${head}${receipt}</main></body></html>`);
   }));
 
   r.post('/kiosk/payments/:id/cancel', need('kiosk'), wrap(async (req, res) => {
@@ -325,7 +385,8 @@ export default function routes(cfg) {
 
     if (!cash) await settleMerchantCollected(order); // MonCash/NatCash machann nan: komisyon debite touswit
     const points = cash ? Math.floor(total / 50) : await creditPoints(order);
-    res.json({ orderId: order.id, orderNumber: order.number, points: customerId ? points : 0 });
+    const payRef = cash ? null : (await one('SELECT provider_ref FROM payments WHERE id = ?', [b.paymentId]))?.provider_ref || null;
+    res.json({ orderId: order.id, orderNumber: order.number, points: customerId ? points : 0, paymentRef: payRef, createdAt: order.created_at });
   }));
 
   // ══ MACHANN ═══════════════════════════════════════════════

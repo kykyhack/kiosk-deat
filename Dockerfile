@@ -19,6 +19,7 @@ RUN npm ci --omit=dev
 COPY server/src ./src
 COPY server/scripts ./scripts
 COPY server/seed ./seed
+COPY server/assets ./assets
 COPY --from=web /build/sites ./sites
 RUN mkdir -p /app/uploads && chown node:node /app/uploads
 ENV STATIC_ROOT=/app/sites PORT=3000 UPLOAD_DIR=/app/uploads

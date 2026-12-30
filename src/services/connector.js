@@ -107,7 +107,7 @@ export async function submitOrder(order, paymentId, opts = {}) {
   if (LIVE) {
     const { customerToken, ...clean } = order;
     const r = await call('kiosk', 'POST', '/kiosk/orders', { ...clean, paymentId }, customerToken ? { 'X-Customer-Token': customerToken } : {});
-    return { orderId: r.orderId, orderNumber: r.orderNumber, order, paymentId, points: r.points };
+    return { orderId: r.orderId, orderNumber: r.orderNumber, order, paymentId, points: r.points, paymentRef: r.paymentRef, createdAt: r.createdAt };
   }
   await wait(500);
   const orderId = 'ord_' + Date.now();

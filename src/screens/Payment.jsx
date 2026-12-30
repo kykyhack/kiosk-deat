@@ -104,7 +104,7 @@ export default function Payment({ restaurant }) {
         };
         const res = await connector.submitOrder(order, payment.paymentId);
         paymentRef.current = null;
-        actions.finish({ ...res, methodLabel, total, table: order.table, name: order.customerName });
+        actions.finish({ ...res, methodLabel, method, total, table: order.table, name: order.customerName, items: order.items, type: order.type });
       } else if (status === 'failed' || status === 'cancelled') {
         setPhase('failed');
       }
