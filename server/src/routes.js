@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import { rateLimit } from 'express-rate-limit';
 import { q, one, id, pool, setup } from './db.js';
 import { sign, need, readCustomer } from './auth.js';
-import { sendSms } from './sms.js';
+import { sendSms, normalizePhone } from './sms.js';
 import { bazikEnabled, createBazik } from './bazik.js';
 import { menuVersion } from './menu.js';
 import { computeSplit, settleMerchantCollected, settleDeatCollected, blockedMethods, walletSummary } from './wallet.js';
@@ -272,7 +272,7 @@ export default function routes(cfg) {
     const ok = status === 'paid';
     const order = ok && p ? await one('SELECT * FROM orders WHERE payment_id = ? LIMIT 1', [p.id]) : null;
     const rest = p ? await one('SELECT name FROM restaurants WHERE id = ?', [p.restaurant_id]) : null;
-    const waitingReceipt = ok && !order && Date.now() - Number(p.created_at) < 15 * 60 * 1000;
+    const waitingReceipt = ok && !order && Date.now() - Number(p.created_at) < 60 * 1000; // pa tann plis pase 1 minit
     let items = [];
     try { items = order ? (typeof order.items === 'string' ? JSON.parse(order.items) : order.items) || [] : []; } catch { items = []; }
     const rows = items.map((it) => `<div class="row"><div><b>${esc(it.qty)}× ${esc(it.name)}</b>${it.detail ? `<small>${esc(it.detail)}</small>` : ''}</div><span>${htg(it.unitPrice * it.qty)}</span></div>`).join('');
@@ -397,6 +397,41 @@ button{width:100%;height:50px;border-radius:14px;border:1px solid #D0D5DD;backgr
     res.json({ merchant: fmtMerchant(m), restaurant: fmtRestaurant(rest), kiosks: kiosks.map((k) => fmtKiosk(k)), wallet: await walletSummary(m.restaurant_id) });
   }));
 
+  // ── SMS kliyan: fich la touswit, epi "manje a pare" lè machann nan make l pare ──
+  const smsWhen = (ms) => new Date(Number(ms) || Date.now()).toLocaleString('fr-FR', { timeZone: 'America/Port-au-Prince', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  function receiptSms(o, restName) {
+    let items = [];
+    try { items = (typeof o.items === 'string' ? JSON.parse(o.items) : o.items) || []; } catch { items = []; }
+    const lines = items.slice(0, 4).map((it) => `${it.qty}x ${String(it.name).slice(0, 28)} ${it.unitPrice * it.qty}`);
+    if (items.length > 4) lines.push(`+${items.length - 4} lòt atik`);
+    const method = { moncash: 'MonCash', natcash: 'NatCash', card: 'Kat', cash: 'Kach' }[o.payment_method] || o.payment_method;
+    const paid = o.status !== 'unpaid';
+    const link = o.payment_id ? `\nFich: ${publicUrl}/api/pay/return?p=${o.payment_id}` : '';
+    return `D-eat · ${restName}\nFich ${o.number} · ${smsWhen(o.created_at)}\n${lines.join('\n')}\nTotal: ${o.total} HTG · ${method}${paid ? ' (Peye)' : ' (peye nan kès la)'}\nN ap voye w yon SMS lè manje w pare.${link}`;
+  }
+  async function readySms(o) {
+    if (!o.sms_phone || o.sms_ready_sent) return;
+    const rest = await one('SELECT name FROM restaurants WHERE id = ?', [o.restaurant_id]);
+    const where = o.type === 'sou_plas' && o.table_label ? `N ap pote l sou tab ${o.table_label}.` : `Vin chèche l nan kontwa ${rest?.name || 'restoran an'}.`;
+    try {
+      await sendSms(cfg, o.sms_phone, `D-eat: ${o.customer_name}, kòmand ${o.number} ou a pare! ${where}`);
+      await q('UPDATE orders SET sms_ready_sent = 1 WHERE id = ?', [o.id]);
+    } catch (e) { console.warn('[sms] pare:', e.message); }
+  }
+
+  r.post('/kiosk/orders/:id/sms', need('kiosk'), limiter(60), wrap(async (req, res) => {
+    const o = await one('SELECT * FROM orders WHERE id = ? AND kiosk_id = ?', [req.params.id, req.kiosk.id]);
+    if (!o || Date.now() - Number(o.created_at) > 60 * 60 * 1000) return bad(res, 404, 'Kòmand sa a pa disponib.');
+    const to = normalizePhone(req.body.phone);
+    if (!to) return bad(res, 400, 'Nimewo a pa bon. Mete 8 chif la.');
+    await q('UPDATE orders SET sms_phone = ? WHERE id = ?', [to, o.id]);
+    const rest = await one('SELECT name FROM restaurants WHERE id = ?', [o.restaurant_id]);
+    try { await sendSms(cfg, to, receiptSms(o, rest?.name || 'Restoran')); }
+    catch (e) { console.warn('[sms] fich:', e.message); return bad(res, 502, 'Nou pa t ka voye SMS la kounye a. Eseye ankò.'); }
+    if (o.status === 'ready') await readySms({ ...o, sms_phone: to });
+    res.json({ ok: true });
+  }));
+
   r.get('/merchant/orders', need('merchant'), wrap(async (req, res) => {
     const since = Date.now() - 36 * 3600000;
     const rows = await q("SELECT * FROM orders WHERE restaurant_id = ? AND (created_at > ? OR status IN ('unpaid','new','preparing','ready')) ORDER BY created_at DESC LIMIT 300", [req.merchant.restaurant_id, since]);
@@ -412,6 +447,7 @@ button{width:100%;height:50px;border-radius:14px;border:1px solid #D0D5DD;backgr
     await q('UPDATE orders SET status = ?, updated_at = ? WHERE id = ?', [next, now(), o.id]);
     if (o.status === 'unpaid') { await creditPoints(o); await settleMerchantCollected(o); } // kach la resevwa nan kès la
     if (next === 'done') await settleDeatCollected(o); // D-eat te resevwa lajan an: wallet la kredite
+    if (next === 'ready') readySms(o); // pa bloke repons lan
     res.json({ order: fmtOrder({ ...o, status: next, updated_at: now() }) });
   }));
 

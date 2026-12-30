@@ -6,6 +6,7 @@ import { formatHTG } from '../i18n.js';
 import * as connector from '../services/connector.js';
 
 const RETURN_SECONDS = 20;
+const MAX_SECONDS = 60; // kèlkeswa sa k rive, ekran an tounen nan akèy la apre 1 minit
 
 export default function Confirmation() {
   const { state, t, actions } = useOrder();
@@ -23,13 +24,27 @@ export default function Confirmation() {
     if (secs <= 0) actions.reset();
   }, [secs, actions]);
 
+  // Limit fiks: menm si kliyan an ap manyen ekran an, nou retounen nan akèy la apre 1 minit.
+  useEffect(() => {
+    const id = setTimeout(() => actions.reset(), MAX_SECONDS * 1000);
+    return () => clearTimeout(id);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Chak fwa kliyan an manyen ekran an, nou bay li plis tan.
   const keepAlive = () => setSecs(RETURN_SECONDS);
 
+  const [smsError, setSmsError] = useState('');
+  const [smsBusy, setSmsBusy] = useState(false);
   const sendSms = async () => {
-    if (phone.replace(/\D/g, '').length < 8) return;
-    await connector.registerSms(r.orderId, phone);
-    setSmsSent(true);
+    if (phone.replace(/\D/g, '').length < 8 || smsBusy) return;
+    setSmsBusy(true); setSmsError('');
+    try {
+      await connector.registerSms(r.orderId, phone);
+      setSmsSent(true);
+    } catch (e) {
+      setSmsError(e?.message || t.smsFail);
+    }
+    setSmsBusy(false);
     keepAlive();
   };
 
@@ -79,8 +94,9 @@ export default function Confirmation() {
                   value={phone}
                   onChange={(e) => setPhone(e.target.value.replace(/[^\d ]/g, '').slice(0, 12))}
                 />
-                <button type="button" className="btn btn-primary" onClick={sendSms}>{t.send}</button>
+                <button type="button" className="btn btn-primary" onClick={sendSms} disabled={smsBusy}>{smsBusy ? '…' : t.send}</button>
               </div>
+              {smsError && <span className="sms-error" role="alert">{smsError}</span>}
             </>
           )}
         </div>

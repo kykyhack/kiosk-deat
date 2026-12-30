@@ -122,7 +122,7 @@ export async function submitOrder(order, paymentId, opts = {}) {
 
 /** Voye yon SMS bay kliyan an lè manje a pare (opsyonèl). */
 export async function registerSms(orderId, phone) {
-  // TODO D-eat: anrejistre nimewo a sou kòmand lan.
+  if (LIVE) return call('kiosk', 'POST', `/kiosk/orders/${orderId}/sms`, { phone });
   await wait(300);
   return { ok: true, orderId, phone };
 }
