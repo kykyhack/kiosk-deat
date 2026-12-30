@@ -5,6 +5,10 @@ import { IconAlert, IconCash, IconCard, IconClock, IconPhone, IconQr } from '../
 import { formatHTG } from '../i18n.js';
 import * as connector from '../services/connector.js';
 import QRCode from 'qrcode';
+import logoMoncash from '../assets/pay/moncash.png';
+import logoNatcash from '../assets/pay/natcash.png';
+import logoVisa from '../assets/pay/visa.svg';
+import logoMastercard from '../assets/pay/mastercard.svg';
 
 // Vrè kòd QR (lyen paj peman MonCash la). Kliyan an eskane l ak kamera telefòn li.
 function PayQr({ data, label }) {
@@ -20,9 +24,9 @@ function PayQr({ data, label }) {
 }
 
 const METHODS = [
-  { id: 'moncash', label: 'MonCash', wallet: true },
-  { id: 'natcash', label: 'NatCash', wallet: true },
-  { id: 'card', label: null, wallet: false },
+  { id: 'moncash', label: 'MonCash', wallet: true, logos: [logoMoncash] },
+  { id: 'natcash', label: 'NatCash', wallet: true, logos: [logoNatcash], soon: true },
+  { id: 'card', label: null, wallet: false, logos: [logoVisa, logoMastercard], soon: true },
   { id: 'cash', label: null, wallet: false, cash: true },
 ];
 
@@ -155,12 +159,20 @@ export default function Payment({ restaurant }) {
                 type="button"
                 role="radio"
                 aria-checked={m.id === method}
+                aria-disabled={m.soon || undefined}
+                disabled={m.soon}
                 key={m.id}
-                className={`method ${m.id === method ? 'method-on' : ''}`}
-                onClick={() => setMethod(m.id)}
+                className={`method ${m.id === method ? 'method-on' : ''} ${m.soon ? 'method-soon' : ''}`}
+                onClick={() => !m.soon && setMethod(m.id)}
               >
-                <strong>{m.label || (m.cash ? t.cash : t.debitCard)}</strong>
-                <span>{m.wallet ? t.qrOrNumber : m.cash ? t.cashSub : t.cardReader}</span>
+                <span className={`method-logo ${m.logos?.length > 1 ? 'method-logo-cards' : ''} ${m.cash ? 'method-logo-cash' : ''}`} aria-hidden="true">
+                  {m.logos ? m.logos.map((src) => <img key={src} src={src} alt="" />) : <IconCash size={30} width={1.8} />}
+                </span>
+                <span className="method-text">
+                  <strong>{m.label || (m.cash ? t.cash : t.debitCard)}</strong>
+                  <span>{m.soon ? (m.id === 'card' ? 'Visa · Mastercard' : t.comingSoonSub) : m.wallet ? t.qrOrNumber : m.cash ? t.cashSub : t.cardReader}</span>
+                </span>
+                {m.soon && <span className="method-badge">Very soon</span>}
               </button>
             ))}
           </div>
