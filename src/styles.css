@@ -921,3 +921,15 @@ button.chip-accent { height: 3rem; font-size: 1rem; padding: 0 1.25rem; }
 .method-logo-cards img { height: 1.2rem; max-width: 2.1rem; }
 .method-badge { font-size: 0.75rem; padding: 0.35rem 0.6rem; }
 .pay-left .method { gap: 0.95rem; padding: 1rem 1rem 1rem 1.15rem; }
+
+/* Akèy (v3): logo ofisyèl D-eat la sou panèl vè a, non restoran an pi gwo, Kont D-eat "Soon". */
+.logo-img { display: block; height: 4.4rem; width: auto; filter: drop-shadow(0 0.4rem 1rem rgba(0, 0, 0, 0.18)); }
+.logo .logo-tag { margin-top: 0.85rem; }
+.resto-glass { height: auto; min-height: 6.4rem; padding: 1.1rem 1.5rem; }
+.resto-lines strong { font-family: var(--font-display); font-size: 2rem; line-height: 1.1; letter-spacing: -0.02em; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.acc-btn-soon { border-color: rgba(17, 18, 21, 0.18); color: #667085; cursor: not-allowed; opacity: 1; }
+.soon-badge { margin-left: 0.2rem; padding: 0.25rem 0.6rem; border-radius: 99rem; background: #FFF0E6; color: #CC4400; font-size: 0.78rem; font-weight: 700; box-shadow: inset 0 0 0 1px rgba(255, 85, 0, 0.25); }
+.pay-logo { width: 1.6rem; height: 1.6rem; border-radius: 0.4rem; object-fit: cover; flex-shrink: 0; }
+.pay-badge { gap: 0.5rem; }
+.powered { display: inline-flex; align-items: center; gap: 0.5rem; }
+.powered-logo { height: 1.9rem; width: auto; display: block; }

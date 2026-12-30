@@ -1,7 +1,10 @@
 import { useOrder } from '../state/OrderContext.jsx';
 import { LANGS } from '../i18n.js';
-import { IconBag, IconTable, IconArrow, IconPin, IconWallet } from '../components/Icons.jsx';
+import { IconBag, IconTable, IconArrow, IconPin } from '../components/Icons.jsx';
 import heroDefault from '../assets/hero.jpg';
+import logoDeat from '../assets/logo-deat.png';
+import logoMoncash from '../assets/pay/moncash.png';
+import logoNatcash from '../assets/pay/natcash.png';
 import { useState } from 'react';
 import CustomerLogin from './CustomerLogin.jsx';
 
@@ -36,7 +39,7 @@ export default function Welcome({ restaurant }) {
         </svg>
 
         <div className="logo">
-          <div className="logo-word"><span className="logo-d">D</span><span className="logo-dash">-</span>eat</div>
+          <img className="logo-img" src={logoDeat} alt="D-eat" />
           <div className="logo-tag">FOOD<i /> MARKET<i /> DELIVERY</div>
         </div>
 
@@ -48,7 +51,6 @@ export default function Welcome({ restaurant }) {
           )}
           <div className="resto-lines">
             <strong>{restaurant?.name}</strong>
-            <span>{restaurant?.area}</span>
           </div>
         </div>
       </section>
@@ -62,9 +64,10 @@ export default function Welcome({ restaurant }) {
             <button type="button" onClick={() => actions.setCustomer(null)}>{t.accLogout}</button>
           </div>
         ) : (
-          <button type="button" className="acc-btn" onClick={() => setLogin(true)}>
+          <button type="button" className="acc-btn acc-btn-soon" disabled aria-disabled="true">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>
             {t.account}
+            <span className="soon-badge">Soon</span>
           </button>
         )}
         <div className="lang-switch" role="group" aria-label="Lang">
@@ -107,11 +110,11 @@ export default function Welcome({ restaurant }) {
         </div>
 
         <footer className="welcome-foot">
-          <span className="pay-badge pay-moncash"><span className="pay-dot"><IconWallet size={14} width={2.2} /></span>MonCash</span>
-          <span className="pay-badge pay-natcash"><span className="pay-dot"><IconWallet size={14} width={2.2} /></span>NatCash</span>
+          <span className="pay-badge pay-moncash"><img className="pay-logo" src={logoMoncash} alt="" />MonCash</span>
+          <span className="pay-badge pay-natcash"><img className="pay-logo" src={logoNatcash} alt="" />NatCash</span>
           <span className="foot-sep" aria-hidden="true" />
           <span className="foot-text">{t.payWith}</span>
-          <span className="powered">Powered by <span className="mini-logo-word"><span>D-</span>eat</span></span>
+          <span className="powered">Powered by <img className="powered-logo" src={logoDeat} alt="D-eat" /></span>
         </footer>
       </section>
       {login && <CustomerLogin onClose={() => setLogin(false)} />}
