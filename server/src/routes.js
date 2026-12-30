@@ -181,8 +181,10 @@ export default function routes(cfg) {
     const k = await one('SELECT * FROM kiosks WHERE code = ?', [digits(req.body.code)]);
     if (!k) return bad(res, 404, 'Kòd sa a pa egziste.');
     if (k.status === 'disabled') return bad(res, 403, 'Kiosk sa a dezaktive. Kontakte D-eat.');
-    const tv = k.token_version + 1; // chak nouvo koneksyon dekonekte ansyen tablèt la
-    await q("UPDATE kiosks SET status = 'active', token_version = ?, last_seen = ? WHERE id = ?", [tv, now(), k.id]);
+    // Koneksyon an pa dekonekte lòt aparèy ki te deja konekte ak menm kòd la (iPad, Safari, app sou ekran dakèy...).
+    // Pou dekonekte yo tout, Super Admin nan jenere yon nouvo kòd (sa chanje token_version).
+    const tv = k.token_version;
+    await q("UPDATE kiosks SET status = 'active', last_seen = ? WHERE id = ?", [now(), k.id]);
     const rest = await one('SELECT * FROM restaurants WHERE id = ?', [k.restaurant_id]);
     res.json({ token: sign('kiosk', { sub: k.id, rid: k.restaurant_id, tv }), kiosk: fmtKiosk({ ...k, status: 'active' }), restaurant: fmtRestaurant(rest) });
   }));
