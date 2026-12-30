@@ -8,6 +8,7 @@ import bcrypt from 'bcryptjs';
 import { connect, q, one, id, pool } from '../src/db.js';
 
 const name = process.argv[2] || 'Peyanm';
+const emptyMenu = process.argv.includes('--empty'); // vrè biznis: pa mete meni demo, machann nan ap ajoute pwodui pa l yo
 const cfg = process.env;
 await connect(cfg);
 const now = Date.now();
@@ -31,7 +32,8 @@ if (!rest) {
 } else console.log(`• Restoran "${name}" te deja la`);
 
 const count = (await one('SELECT COUNT(*) AS n FROM menu_items WHERE restaurant_id = ?', [rest.id])).n;
-if (!count) {
+if (!count && emptyMenu) console.log('• Meni vid: machann nan ap ajoute pwodui li yo nan espas machann nan');
+if (!count && !emptyMenu) {
   const cats = {};
   for (const [i, c] of ['Plat prensipal', 'Akonpayman', 'Bwason', 'Desè'].entries()) {
     const row = { id: id('cat'), restaurant_id: rest.id, name: c, sort: i, updated_at: now };
