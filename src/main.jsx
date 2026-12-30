@@ -24,7 +24,14 @@ startKioskMode();
     if (!force && !rotated && (typing() || nh < h)) return; // klavye a louvri: pa touche anyen
     w = nw; h = nh;
     root.style.setProperty('--kiosk-w', `${w}px`);
+    // Sou iPad, espas ba eta a (lè, siyal) pa fè pati zòn kiosk la.
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:fixed;top:0;height:env(safe-area-inset-top,0px);visibility:hidden';
+    document.body.appendChild(probe);
+    const top = probe.offsetHeight || 0;
+    probe.remove();
     root.style.setProperty('--kiosk-h', `${h}px`);
+    root.style.setProperty('--kiosk-h-inner', `${h - top}px`);
   };
   apply(true);
   window.addEventListener('resize', () => apply(false));
